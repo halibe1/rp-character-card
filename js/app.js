@@ -792,13 +792,7 @@ function allocEditor(a, base, i) {
         return keys.length ? keys.map(function (k) { var lbl = (STAT_OPTS.filter(function (o) { return o[0] === k; })[0] || [k, k])[1]; return esc(lbl) + ' <b>' + (by[k] > 0 ? '+' : '−') + fmt(Math.abs(by[k]), 1) + '%</b>'; }).join(', ') : '';
       }
       var ps = line('passive'), as = line('active'), mw = [];
-      if (sector === 'attribute') {
-        var ML = RULES.abilities.methodology.passive, by2 = {};
-        list.forEach(function (x) { var b = x.b, p = parseFloat(b.percent); if (b.mode !== 'passive' || b.enabled === false || !isFinite(p) || p <= 0 || b.type === 'debuff') return; by2[b.stat] = (by2[b.stat] || 0) + p; });
-        if (by2.all > ML.allMax) mw.push('все статы +' + fmt(by2.all, 1) + '% (лимит +' + ML.allMax + '%)');
-        ['punch', 'lift', 'speed', 'reaction'].forEach(function (k) { var v = (by2[k] || 0) + (by2.all || 0); if (v > ML.oneMax) mw.push(STAT_LABEL[k].toLowerCase() + ' +' + fmt(v, 1) + '% (лимит +' + ML.oneMax + '% в один стат)'); });
-        if (by2.stamina > ML.staminaStart) mw.push('стамина +' + fmt(by2.stamina, 1) + '% (на старте до +' + ML.staminaStart + '%, максимум +' + ML.staminaMax + '%)');
-      }
+      // лимиты пассивок здесь не проверяем: в бафы вписываются уже прокачанные (максимальные) значения
       var mwHtml = mw.length ? '<div class="meth-warn"><b>⚠ Методичка, пассивки атрибута:</b> ' + mw.join('; ') + '.</div>' : '';
       var gs = list.filter(function (x) { var p = parseFloat(x.b.percent); return x.b.mode === 'gradual' && x.b.enabled !== false && p; }).map(function (x) { var lbl = (STAT_OPTS.filter(function (o) { return o[0] === x.b.stat; })[0] || [x.b.stat, x.b.stat])[1]; return esc(lbl) + ' <b>' + (x.b.type === 'debuff' ? '−' : '+') + fmt(parseFloat(x.b.percent), 1) + '%</b>/пост' + (parseFloat(x.b.max) > 0 ? ' до ' + fmt(parseFloat(x.b.max), 1) + '%' : ''); }).join(', ');
       if (!ps && !as && !gs) return mwHtml;
