@@ -86,6 +86,9 @@
     });
     // живой <canvas> не клонируется (WebGL-буфер пуст) — кадр Three.js кладётся в render()
     each(frame, 'canvas', function (c) { c.remove(); });
+    // CSS-карточка (облегчённый режим): html-to-image не понимает backface-visibility — оборот с профилем просвечивал зеркально.
+    each(frame, '.css-back', function (n) { n.remove(); });
+    each(frame, '.css-card', function (n) { n.classList.remove('flipped', 'held'); });
     if (ctx.figure && ctx.figure.webgl) each(frame, '.figure-fallback', function (n) { n.remove(); });
     // дубликаты id и тяжёлые атрибуты подсказок в клоне не нужны
     each(frame, '[id]', function (n) { n.removeAttribute('id'); });

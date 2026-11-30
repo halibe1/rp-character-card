@@ -210,12 +210,14 @@
   "abilities": {
     "max": 12,
     "maxImages": 6,
-    "upgrade": { "stepAp": 100, "physPercentPerStep": 30, "statusPercentPerStep": 20, "distancePercentPerStep": 15, "heatPerStep": 50, "coldPerStep": 20 },
-    "personaUpgrade": { "stepAp": 1000, "physPercentPerStep": 150, "statusPercentPerStep": 100, "distancePercentPerStep": 75, "heatPerStep": 500, "coldPerStep": 80 },
+    "upgrade": { "stepAp": 100, "physPercentPerStep": 30, "durabilityPercentPerStep": 20, "staminaPercentPerStep": 10, "statusPercentPerStep": 15, "attrStatusPercentPerStep": 10, "distancePercentPerStep": 15, "heatPerStep": 80, "coldPerStep": 5 },
+    "personaUpgrade": { "stepAp": 1000, "physPercentPerStep": 150, "durabilityPercentPerStep": 100, "staminaPercentPerStep": 0, "statusPercentPerStep": 75, "attrStatusPercentPerStep": 50, "distancePercentPerStep": 75, "heatPerStep": 400, "coldPerStep": 25 },
     "personaUnlockAp": 1000,
     "effects": {
       "buff":   { "label": "Бафф союзника", "aliases": ["бафф", "баф", "buff", "союзник", "усиление"] },
       "debuff": { "label": "Дебафф врага",  "aliases": ["дебафф", "дебаф", "debuff", "враг", "ослабление"] },
+      "attrBuff":   { "label": "Бафф силы атрибута / БИ",   "pool": "statusAttr", "aliases": ["бафф атрибута", "баф атрибута", "бафф силы атрибута", "бафф си", "бафф би", "баф би", "бафф ба"] },
+      "attrDebuff": { "label": "Дебафф силы атрибута / БИ", "pool": "statusAttr", "aliases": ["дебафф атрибута", "дебаф атрибута", "дебафф силы атрибута", "дебафф си", "дебафф би", "дебаф би", "дебафф ба"] },
       "unique": { "label": "Уникальный счётчик", "pool": "unique", "aliases": ["уник", "уникальный", "счётчик", "счетчик", "особое", "unique", "counter"] }
     },
     "scaleUnits": [
@@ -230,7 +232,12 @@
       "lift":       { "label": "Сила на подъём", "unit": "кг", "scope": "power", "aliases": ["подъём", "подъем", "сила на подъём", "сила на подъем"] },
       "reaction":   { "label": "Реакция",    "unit": "мс",   "scope": "speed",  "betterLower": true, "aliases": ["реакция"] }
     },
-    "allStats": ["punch", "lift", "speed", "reaction"]
+    "allStats": ["punch", "lift", "speed", "reaction"],
+    "methodology": {
+      "start":   { "physMax": 100, "statusMax": 20, "attrStatusMax": 20, "heatMax": 550, "coldMin": -30, "distanceMaxM": 50 },
+      "persona": { "physOne": 250, "physStepDown": 50, "physAll": 100, "durabilityMax": 100, "statusMax": 70, "attrStatusMax": 40, "heatMax": 1100, "coldMin": -55, "distanceMaxM": 500 },
+      "passive": { "allMax": 30, "oneMax": 80, "staminaStart": 25, "staminaMax": 200 }
+    }
   },
 
   "maxTraits": 0

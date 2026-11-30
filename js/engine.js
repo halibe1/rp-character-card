@@ -451,11 +451,13 @@
   var UNIQUE_KEYS = ['unique', 'unique2', 'unique3', 'unique4', 'unique5', 'unique6', 'unique7', 'unique8'];
   function uniqueKey(i) { return UNIQUE_KEYS[Math.min(i, UNIQUE_KEYS.length - 1)]; }
   function isUnique(k) { return /^unique\d*$/.test(k || ''); }
-  var ALLOC_ORDER = ['punch', 'lift', 'speed', 'reaction', 'durability', 'all', 'status', 'statusAll', 'unique', 'unique2', 'unique3', 'unique4', 'unique5', 'unique6', 'unique7', 'unique8', 'radius', 'other', 'heat', 'cold'];
+  var ALLOC_ORDER = ['punch', 'lift', 'speed', 'reaction', 'durability', 'all', 'status', 'statusAll', 'statusAttr', 'unique', 'unique2', 'unique3', 'unique4', 'unique5', 'unique6', 'unique7', 'unique8', 'radius', 'other', 'heat', 'cold'];
   /** Что даёт вложение AP в показатель: число (процентные пункты, множитель или градусы). */
   function upgradeGain(key, ap, rules) {
     var u = rules.abilities.upgrade, s = (ap || 0) / u.stepAp;
     if (key === 'status') return s * u.statusPercentPerStep;
+    if (key === 'statusAttr') return s * (u.attrStatusPercentPerStep != null ? u.attrStatusPercentPerStep : u.statusPercentPerStep);
+    if (key === 'durability') return s * (u.durabilityPercentPerStep != null ? u.durabilityPercentPerStep : u.physPercentPerStep);
     if (isUnique(key)) return s * u.physPercentPerStep;
     if (key === 'statusAll') return s * u.statusPercentPerStep / ((rules.abilities.allStats || [1, 2, 3, 4]).length);
     if (key === 'all') return s * u.physPercentPerStep / ((rules.abilities.allStats || [1, 2, 3, 4]).length);
@@ -570,6 +572,48 @@
       last = re.lastIndex;
     }
     plain(text.slice(last));
+    return out;
+  }
+  /**
+   * Лимиты методички анкетолога: проверяем ИСХОДНЫЕ числа способности («было»), прокачка их может превышать.
+   * items — результат scanUpgradable. Возвращает список строк-предупреждений (пусто — всё в рамках).
+   */
+  var PHYS_POOLS = ['punch', 'lift', 'speed', 'reaction'];
+  function methodCheck(a, items, rules) {
+    var M = rules.abilities.methodology; if (!M || !items) return [];
+    var pers = a.persona === true && !a.parentId, L = pers ? M.persona : M.start, out = [], who = pers ? 'олицетворения' : 'на старте';
+    var pct = function (it) { return it.unit === '×' ? (it.from - 1) * 100 : it.from; };
+    var stats = {}, n0 = function (x) { return n(x, 1); };
+    items.forEach(function (it) {
+      if (it.kind !== 'tag' || it.childMul) return;
+      var p = pct(it);
+      if (it.pool === 'all') PHYS_POOLS.forEach(function (k) { stats[k] = Math.max(stats[k] || 0, p); });
+      else if (PHYS_POOLS.indexOf(it.pool) !== -1) stats[it.pool] = Math.max(stats[it.pool] || 0, p);
+    });
+    var keys = Object.keys(stats).filter(function (k) { return stats[k] > 0; });
+    if (keys.length) {
+      var cap = pers ? (keys.length >= PHYS_POOLS.length ? L.physAll : L.physOne - L.physStepDown * (keys.length - 1)) : L.physMax;
+      keys.forEach(function (k) {
+        if (stats[k] > cap + 1e-9) out.push((rules.abilities.stats[k] || {}).label + ': +' + n0(stats[k]) + '% — больше лимита ' + who + ' (+' + n0(cap) + '%' + (pers ? ' при ' + keys.length + ' стат.' : ', то есть ×' + n(1 + cap / 100, 2)) + ')');
+      });
+    }
+    items.forEach(function (it) {
+      if (it.kind === 'tag' && it.pool === 'durability' && !it.childMul) {
+        var dc = pers ? L.durabilityMax : L.physMax; if (pct(it) > dc + 1e-9) out.push('Прочность: +' + n0(pct(it)) + '% — больше лимита ' + who + ' (+' + n0(dc) + '%)');
+      }
+      if (it.kind === 'tag' && (it.pool === 'status' || it.pool === 'statusAll' || it.pool === 'statusAttr')) {
+        var sm = it.pool === 'statusAttr' ? L.attrStatusMax : L.statusMax;
+        if (pct(it) > sm + 1e-9) out.push(it.label + ': ' + n0(pct(it)) + '% — больше лимита ' + who + ' (' + n0(sm) + '%)');
+      }
+      if (it.kind === 'temp') {
+        if (it.pool === 'heat' && it.from > L.heatMax) out.push('Нагрев ' + n0(it.from) + ' °C — больше лимита ' + who + ' (' + L.heatMax + ' °C)');
+        if (it.pool === 'cold' && it.from < L.coldMin) out.push('Охлаждение ' + n0(it.from) + ' °C — ниже лимита ' + who + ' (' + L.coldMin + ' °C)');
+      }
+      if (it.kind === 'scaled' && it.pool === 'radius') {
+        var u = String(it.unit || '').toLowerCase(), k = /^км/.test(u) ? 1000 : /^см/.test(u) ? 0.01 : /^мм/.test(u) ? 0.001 : /^м/.test(u) ? 1 : 0;
+        if (k && it.from * k > L.distanceMaxM) out.push('Расстояние ' + n0(it.from) + ' ' + it.unit + ' — больше лимита ' + who + ' (' + L.distanceMaxM + ' м)');
+      }
+    });
     return out;
   }
   /** Правила, в которых прокачка способностей заменена на прокачку олицетворения (шаг 1000 AP общего счётчика). */
@@ -753,7 +797,7 @@
           var ef = rules.abilities.effects[tk.effect], pc = function (v) { return tk.mark === 'x' ? (v - 1) * 100 : v; }, pe = pc(tk.num0), ep = tk.effAll ? 'statusAll' : (ef.pool || 'status'); if (ep === 'unique') ep = uniqueKey(uix++);
           var bp = pc(tk.num) - pe, ecost = upgradeCost(ep, bp, rules), pu = pe + bp, uF = isUnique(ep) ? power.scopes.all.value / power.base : 1, pn = pu * uF;
           var el = { key: isUnique(ep) ? ep : 'status', pool: ep, effAll: !!tk.effAll, kind: 'effect', effect: tk.effect, label: ef.label + (tk.effAll ? ' (все статы)' : ''), unit: '%', src: tk.src, percent: pe, bonusPp: bp, allocAp: ecost, cost: ecost, percentUp: pu, factorUp: 1 + pu / 100, power: uF, percentNow: pn, factorNow: 1 + pn / 100, factor: 1 + pe / 100, value: pn,
-            formula: n(pe, 1) + '%' + (bp ? ' + ' + n(bp, 2) + '% (прокачка: ' + n(ecost, 0) + ' AP)' : '') + (uF !== 1 ? (bp ? ' = ' + n(pu, 1) + '%' : '') + ' × ' + n(uF, 3) + ' (сила атрибута)' : '') + ' = ' + n(pn, 1) + '% (' + (tk.effect === 'debuff' ? '÷' : '×') + n(1 + pn / 100, 2) + ')' };
+            formula: n(pe, 1) + '%' + (bp ? ' + ' + n(bp, 2) + '% (прокачка: ' + n(ecost, 0) + ' AP)' : '') + (uF !== 1 ? (bp ? ' = ' + n(pu, 1) + '%' : '') + ' × ' + n(uF, 3) + ' (сила атрибута)' : '') + ' = ' + n(pn, 1) + '% (' + (/debuff/i.test(tk.effect) ? '÷' : '×') + n(1 + pn / 100, 2) + ')' };
           spend(ep, ecost, { label: el.label, pool: ep, from: n(pe, 1) + '%', to: n(pu, 1) + '%', gain: '+' + n(bp, 1) + '%' });
           lines.push(el);
           return { line: el };
@@ -923,7 +967,7 @@
     pressure: pressure, waterRun: waterRun, reactionCheck: reactionCheck, structureCast: structureCast,
     attributeEndurance: attributeEndurance, staminaRecovery: staminaRecovery, woundsAgainst: woundsAgainst,
     erosion: erosion, martialProgress: martialProgress, apProgress: apProgress,
-    parseAbilityText: parseAbilityText, scanUpgradable: scanUpgradable, rewriteUpgradable: rewriteUpgradable, migrateAlloc: migrateAlloc, upgradeCost: upgradeCost, TAG_RE: TAG_RE, statusCap: statusCap, counterLabels: counterLabels, isUnique: isUnique, UNIQUE_KEYS: UNIQUE_KEYS, personaRules: personaRules, personaPool: personaPool, upgradeGain: upgradeGain, upgradeText: upgradeText, ALLOC_ORDER: ALLOC_ORDER, kmhToMs: kmhToMs, msToKmh: msToKmh, PHYS: PHYS, ALL: ALL
+    parseAbilityText: parseAbilityText, scanUpgradable: scanUpgradable, rewriteUpgradable: rewriteUpgradable, migrateAlloc: migrateAlloc, upgradeCost: upgradeCost, TAG_RE: TAG_RE, statusCap: statusCap, counterLabels: counterLabels, isUnique: isUnique, UNIQUE_KEYS: UNIQUE_KEYS, personaRules: personaRules, personaPool: personaPool, methodCheck: methodCheck, upgradeGain: upgradeGain, upgradeText: upgradeText, ALLOC_ORDER: ALLOC_ORDER, kmhToMs: kmhToMs, msToKmh: msToKmh, PHYS: PHYS, ALL: ALL
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPEngine = api;

@@ -1162,3 +1162,10 @@ body.is-capturing { cursor: progress; }
 .css-radar .lb { fill: var(--a4); font-size: 10px; font-weight: 700; }
 .css-radar .lv { fill: #d8b4fe; font-size: 9.5px; font-family: var(--f-num); }
 .css-back .css-name { font-size: 15px; }
+
+/* скрин: CSS-карточка лицом к зрителю и крупнее */
+.exporting .css-card { transform: none !important; }
+.xp-card .css-card { width: min(62%, 460px); }
+/* предупреждения методички */
+.meth-warn { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font-size: 12px; line-height: 1.45; color: #f5d0fe; background: rgba(232, 121, 249, .1); border: 1px solid rgba(232, 121, 249, .45); }
+.meth-warn b { color: #f0abfc; }

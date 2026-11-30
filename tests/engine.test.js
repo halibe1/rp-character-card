@@ -339,9 +339,9 @@ test('картинки способности: только data:image/https, н
 
 section('Прокачка способности: AP, вложенные в показатели');
 const upg = (desc, alloc, ap, extra) => { const c = clone(KENOS); c.abilities = [Object.assign({ id: 'a', name: 'A', ap: ap, alloc: alloc, description: desc }, extra || {})]; return abil(c, 'base')[0]; };
-test('100 AP поровну на 4 показателя = 25 AP каждому → +7.5%: баф 100% становится 107.5%', () => {
+test('100 AP поровну на 4 показателя = 25 AP каждому → +7.5% к стату, прочность +5% (20% за 100 AP)', () => {
   const m = upg('{punch 100%} {speed 100%} {durability 100%}', { punch: 25, speed: 25, durability: 25, radius: 25 }, 100);
-  m.lines.forEach(l => { near(l.bonusPp, 7.5, 1e-9); near(l.percentNow, 107.5, 1e-9); near(l.percent, 100); });
+  m.lines.forEach(l => { const g = l.key === 'durability' ? 5 : 7.5; near(l.bonusPp, g, 1e-9); near(l.percentNow, 100 + g, 1e-9); near(l.percent, 100); });
   near(line(m, 'punch').value, 1000 * 2.075, 1e-6);
 });
 test('все 100 AP в один показатель = +30%; 300 AP = +90%; изначальный множитель сохраняется', () => {
@@ -412,17 +412,21 @@ test('цикл родителей не зависает', () => {
   assert.ok(abil(c, 'base').length >= 1);
 });
 section('Эффекты на цель и температура');
-test('дебафф врага: 40% + 100 AP = 60% (+20% за 100 AP), множитель ÷1.6', () => {
+test('дебафф врага: 40% + 100 AP = 55% (+15% за 100 AP), множитель ÷1.55', () => {
   const m = upg('Цель получает {дебафф 40%}.', { status: 100 }, 100);
-  const l = m.lines[0]; assert.strictEqual(l.effect, 'debuff'); near(l.percentNow, 60, 1e-9); near(l.factorNow, 1.6, 1e-9);
+  const l = m.lines[0]; assert.strictEqual(l.effect, 'debuff'); near(l.percentNow, 55, 1e-9); near(l.factorNow, 1.55, 1e-9);
   assert.ok(m.targets.includes('status'));
 });
-test('бафф союзника тоже +20% за 100 AP; сила атрибута на него не влияет', () => {
-  const m = upg('{бафф 30%}', { status: 200 }, 200); near(m.lines[0].percentNow, 70, 1e-9);
+test('бафф союзника тоже +15% за 100 AP; сила атрибута на него не влияет', () => {
+  const m = upg('{бафф 30%}', { status: 200 }, 200); near(m.lines[0].percentNow, 60, 1e-9);
 });
-test('нагрев: 500 °C + 100 AP = 550 °C; холод: -100 °C + 100 AP = -120 °C', () => {
+test('бафф / дебафф силы атрибута или БИ: +10% за 100 AP, отдельный пункт', () => {
+  const m = upg('{дебафф атрибута 20% → 40%} и {бафф би 10%}', {}, 200);
+  near(m.allocTotal, 200, 1e-9); assert.strictEqual(m.lines[0].effect, 'attrDebuff'); assert.strictEqual(m.lines[1].effect, 'attrBuff'); near(m.lines[0].percentNow, 40, 1e-9);
+});
+test('нагрев: 500 °C + 100 AP = 580 °C; холод: -100 °C + 100 AP = -105 °C', () => {
   const m = upg('До 500 °C, холод -100 °C.', { heat: 100, cold: 100 }, 200);
-  assert.strictEqual(m.temps.length, 2); near(m.temps[0].value, 550, 1e-9); near(m.temps[1].value, -120, 1e-9);
+  assert.strictEqual(m.temps.length, 2); near(m.temps[0].value, 580, 1e-9); near(m.temps[1].value, -105, 1e-9);
   assert.deepStrictEqual(m.targets.filter(k => k === 'heat' || k === 'cold'), ['heat', 'cold']);
 });
 test('диапазон «10–20 °C» не считается одной температурой', () => {
@@ -455,13 +459,13 @@ test('подъём отдельной меткой: {подъём 50%} = 200 × 
 });
 
 section('Эффект на все статы цели');
-test('{дебафф все 40%}: 100 AP дают 20% ÷ 4 = +5% (40% → 45%)', () => {
+test('{дебафф все 40%}: 100 AP дают 15% ÷ 4 = +3,75% (40% → 43,75%)', () => {
   const m = upg('Цель получает {дебафф все 40%}.', { statusAll: 100 }, 100);
-  near(m.lines[0].percentNow, 45, 1e-9); assert.strictEqual(m.lines[0].effAll, true); assert.deepStrictEqual(m.targets, ['statusAll']);
+  near(m.lines[0].percentNow, 43.75, 1e-9); assert.strictEqual(m.lines[0].effAll, true); assert.deepStrictEqual(m.targets, ['statusAll']);
 });
-test('бафф на все статы тоже делится на 4; обычный {бафф 30%} остаётся отдельным пунктом (+20%)', () => {
+test('бафф на все статы тоже делится на 4; обычный {бафф 30%} остаётся отдельным пунктом (+15%)', () => {
   const m = upg('{бафф на все статы 30%} и {бафф 30%}', { statusAll: 100, status: 100 }, 200);
-  near(m.lines[0].percentNow, 35, 1e-9); near(m.lines[1].percentNow, 50, 1e-9); assert.deepStrictEqual(m.targets, ['status', 'statusAll']);
+  near(m.lines[0].percentNow, 33.75, 1e-9); near(m.lines[1].percentNow, 45, 1e-9); assert.deepStrictEqual(m.targets, ['status', 'statusAll']);
 });
 section('Уникальный счётчик');
 test('{счётчик 100%}: 100 AP дают +30% (100% → 130%, ×2.3), статы не участвуют', () => {
@@ -504,12 +508,12 @@ test('получено на 2000 AP, всего 5000 → доступно 3000 A
   near(r[0].ap, 3000, 1e-9); assert.strictEqual(r[0].upgradeSteps, 3);
 });
 test('неполная тысяча не считается: 2000 → 3999 даёт 1000 AP', () => { near(persona(3999, 2000)[0].ap, 1000, 1e-9); });
-test('за 1000 AP: стат +150%, бафф/дебафф +100%, нагрев +500 °C, охлаждение −80 °C', () => {
+test('за 1000 AP (×5 от 100 AP): стат +150%, бафф/дебафф +75%, нагрев +400 °C, охлаждение −25 °C', () => {
   const o = persona(5000, 2000, { alloc: { punch: 1000, status: 1000, heat: 1000, cold: 1000 } })[0];
   near(o.lines.find(l => l.key === 'punch').percentNow, 300, 1e-9);
-  near(o.lines.find(l => l.kind === 'effect').percentNow, 200, 1e-9);
-  near(o.temps.find(t => t.key === 'heat').value, 1000, 1e-9);
-  near(o.temps.find(t => t.key === 'cold').value, -130, 1e-9);
+  near(o.lines.find(l => l.kind === 'effect').percentNow, 175, 1e-9);
+  near(o.temps.find(t => t.key === 'heat').value, 900, 1e-9);
+  near(o.temps.find(t => t.key === 'cold').value, -75, 1e-9);
   near(o.allocFree, -1000, 1e-9);
 });
 test('каждый {счётчик} — свой пункт: 4 метки, 1000 AP разложены 1/3 на три → +50% у трёх, четвёртый без изменений', () => {
@@ -543,16 +547,16 @@ test('основная способность: {сила 100% → 160%} = +60% =
   near(a.lines[0].percentNow, 160, 1e-9); near(a.allocTotal, 200, 1e-9); near(a.allocFree, 100, 1e-9);
 });
 test('множитель: {скорость x2 → x2.3} = +30% = 100 AP', () => { near(upg('{скорость x2 → x2.3}', {}, 100).allocTotal, 100, 1e-9); });
-test('бафф/дебафф: {дебафф 40% → 80%} = +40% = 200 AP; эффект на все статы: {дебафф все 20% → 30%} = 200 AP', () => {
-  near(upg('{дебафф 40% → 80%}', {}, 0).allocTotal, 200, 1e-9);
-  near(upg('{дебафф все 20% → 30%}', {}, 0).allocTotal, 200, 1e-9);
+test('бафф/дебафф: {дебафф 40% → 70%} = +30% = 200 AP; эффект на все статы: {дебафф все 20% → 27,5%} = 200 AP', () => {
+  near(upg('{дебафф 40% → 70%}', {}, 0).allocTotal, 200, 1e-9);
+  near(upg('{дебафф все 20% → 27,5%}', {}, 0).allocTotal, 200, 1e-9);
 });
 test('все статы: {все 40% → 47,5%} = 100 AP (одна метка, хоть и 4 показателя)', () => {
   const a = upg('{все 40% → 47,5%}', {}, 100); near(a.allocTotal, 100, 1e-9); near(a.lines[0].percentNow, 47.5, 1e-9);
 });
-test('температура: 500 → 600 °C = 200 AP; холод -50 → -90 °C = 200 AP', () => {
-  const a = upg('Пламя 500 → 600 °C, лёд -50 → -90 °C', {}, 400);
-  near(a.temps[0].value, 600); near(a.temps[1].value, -90); near(a.allocTotal, 400, 1e-9);
+test('температура: 500 → 660 °C = 200 AP; холод -50 → -60 °C = 200 AP', () => {
+  const a = upg('Пламя 500 → 660 °C, лёд -50 → -60 °C', {}, 400);
+  near(a.temps[0].value, 660); near(a.temps[1].value, -60); near(a.allocTotal, 400, 1e-9);
 });
 test('расстояние: 10 → 13 м = +30% от начального = 200 AP', () => {
   const a = upg('Радиус 10 → 13 м', {}, 200); near(a.allocTotal, 200, 1e-9); near(a.segments.find(s => s.scaled).scaled.value, 13, 1e-9);
@@ -564,7 +568,7 @@ test('олицетворение: {сила 100% → 250%} = 1000 AP', () => {
 });
 test('старые вложения AP переводятся в текст: 100 AP в силу → {сила 50% → 80%}', () => {
   const b = E.migrateAlloc({ id: 'a', description: 'Удар {сила 50%}, жар 500 °C', alloc: { punch: 100, heat: 200 } }, RULES);
-  assert.strictEqual(b.description, 'Удар {сила 50% → 80%}, жар 500 → 600 °C');
+  assert.strictEqual(b.description, 'Удар {сила 50% → 80%}, жар 500 → 660 °C');
 });
 test('форма: находит все прокачиваемые числа и переписывает текст «было → стало»', () => {
   const a = { id: 'k', parentId: 'p', description: 'Сила {сила 0.5} зеркала, жар 500 °C, радиус 10 м.', pros: ['Враг получает {дебафф 20%}'] };
@@ -647,7 +651,7 @@ test('лимит силы атрибута действует и на её ус�
   near(run(c, 'passive').derived.abilities[0].lines[0].effFactor, 4, 1e-9);
 });
 test('температура: не выше 5000 °C и не ниже −250 °C', () => {
-  const c = clone(KENOS); c.abilities = [{ id: 'a', name: 'A', description: 'Пламя 4800 °C и холод -200 °C', ap: 2000, alloc: { heat: 1000, cold: 1000 } }];
+  const c = clone(KENOS); c.abilities = [{ id: 'a', name: 'A', description: 'Пламя 4800 °C и холод -220 °C', ap: 2000, alloc: { heat: 1000, cold: 1000 } }];
   const t = run(c, 'base').derived.abilities[0].temps;
   near(t.find(x => x.key === 'heat').value, 5000); near(t.find(x => x.key === 'cold').value, -250);
   assert.ok(t[0].capped && t[1].capped);
@@ -688,5 +692,21 @@ test('сектора перемножаются: атрибут +100% × тре�
   const c = clone(KENOS); c.buffs = [{ id: 'a', source: 'attribute', mode: 'passive', stat: 'punch', percent: 100 }, { id: 'b', source: 'trait', mode: 'passive', stat: 'punch', percent: 50 }];
   near(run(c, 'passive').stats.punch.value, 3000);
 });
+section('Методичка (лимиты исходных чисел)');
+test('обычная способность: стат больше ×2, дебафф больше 20%, 600 °C, 60 м — четыре предупреждения', () => {
+  const a = { id: 'a', description: '{сила 150%} {дебафф 30%} жар 600 °C, радиус 60 м' };
+  assert.strictEqual(E.methodCheck(a, E.scanUpgradable(a, RULES), RULES).length, 4);
+});
+test('в рамках старта — тишина; прокачка («стало») лимит не проверяет', () => {
+  const a = { id: 'a', description: '{сила 100% → 190%} {дебафф 20%} жар 550 °C, холод -30 °C, радиус 50 м' };
+  assert.deepStrictEqual(E.methodCheck(a, E.scanUpgradable(a, RULES), RULES), []);
+});
+test('олицетворение: два стата по +200% можно, три по +200% — нельзя (лимит +150%)', () => {
+  const two = { id: 'o', persona: true, description: '{сила 200%} {скорость 200%}' }, three = { id: 'o', persona: true, description: '{сила 200%} {скорость 200%} {подъём 200%}' };
+  const PR = E.personaRules(RULES);
+  assert.strictEqual(E.methodCheck(two, E.scanUpgradable(two, PR), RULES).length, 0);
+  assert.strictEqual(E.methodCheck(three, E.scanUpgradable(three, PR), RULES).length, 3);
+});
+
 console.log('\n' + (failed ? '✗ ПРОВАЛЕНО: ' + failed + ', ' : '') + 'пройдено: ' + passed + ' из ' + (passed + failed));
 process.exit(failed ? 1 : 0);

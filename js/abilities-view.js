@@ -27,7 +27,7 @@
       return '<div class="upg"><div class="upg-h">' + apHead(a) + '</div>' + rows + '</div>';
     }
     function effHtml(l, a) {
-      var deb = l.effect === 'debuff', uq = l.effect === 'unique', up = l.bonusPp > 0, mark = deb ? '÷' : '×';
+      var deb = /debuff/i.test(l.effect || ''), uq = l.effect === 'unique', up = l.bonusPp > 0, mark = deb ? '÷' : '×';
       var extra = uq ? 'Уникальное значение способности: ' + fmt(l.percentNow, 1) + '% (×' + fmt(l.factorNow, 2) + '). От статов персонажа не зависит; растёт от прокачки и усиливается силой атрибута.' + (up ? '<br>Изначально ' + fmt(l.percent, 1) + '%, с прокачкой (' + fmt(l.allocAp, 0) + ' AP): ' + fmt(l.percentUp, 1) + '%.' : '') + (l.power !== 1 ? '<br>Сила атрибута ×' + fmt(l.power, 2) + ': ' + fmt(l.percentUp, 1) + '% → ' + fmt(l.percentNow, 1) + '%.' : '') + allocBlock(a, l.pool) : (deb ? 'Дебафф врага: его характеристика делится на ' : 'Бафф союзника: его характеристика умножается на ') + '<b>' + fmt(l.factorNow, 2) + '</b>. Сила атрибута и статы персонажа на этот процент не влияют.' + (up ? '<br>Изначально ' + fmt(l.percent, 1) + '%, с прокачкой (' + fmt(l.allocAp, 0) + ' AP): ' + fmt(l.percentNow, 1) + '%.' : '') + allocBlock(a, l.pool || 'status');
       return '<span class="ab-num ab-eff' + (deb ? ' deb' : '') + '"' + tipAttr(l.label, l.formula, extra) + '>' + fmt(l.percentNow, l.percentNow % 1 ? 1 : 0) + '%' + (up ? '<span class="ab-up" title="прокачано">▲</span>' : '') + '<span class="ab-mul">' + mark + fmt(l.factorNow, 2) + '</span></span>';
     }
