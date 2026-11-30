@@ -1070,6 +1070,10 @@ function allocEditor(a, base, i) {
         var ex = SEED.map(function (c) { return normalize(clone(c)); })[0];
         if (!ex) { toast('Примера нет'); return; }
         ex.createdAt = Date.now();
+        // У примера свой id: если персонаж игрока сделан из примера (id «kenos»), пример НЕ должен его перезаписать.
+        ex.id = 'example-' + (ex.id || 'kenos'); ex.name = (ex.name || 'Пример') + ' (пример)';
+        var had = chars.filter(function (x) { return x.id === ex.id; })[0];
+        if (had && !confirm('Пример «' + ex.name + '» уже открыт. Сбросить его к исходному виду?')) { close(); selectCharacter(ex.id); return; }
         Store.put(ex).then(function () {
           var i = chars.map(function (x) { return x.id; }).indexOf(ex.id);
           if (i === -1) chars.push(ex); else chars[i] = ex;
