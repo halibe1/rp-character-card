@@ -179,7 +179,7 @@
   var RADAR_KEYS = [['punch', 'Сила удара'], ['lift', 'Подъём'], ['speed', 'Скорость'], ['reaction', 'Реакция']];
   var radarRef = null;
   function radarVals(res) {
-    if (!radarRef) { var b = E.compute(blankCharacter(), RULES, { mode: 'base' }); radarRef = { punch: b.stats.punch.value, lift: b.stats.lift.value, speed: b.stats.speed.value, reaction: b.stats.reaction.value, stamina: b.stats.stamina.value, durability: b.derived.durability.value }; }
+    if (!radarRef) radarRef = RULES.profileRef || { punch: 1000, lift: 200, speed: 20, reaction: 200 };   // точка отсчёта «×1» (rules.js → profileRef)
     return RADAR_KEYS.map(function (kv) {
       var k = kv[0], v = k === 'durability' ? res.derived.durability.value : res.stats[k].value, ref = radarRef[k];
       var ratio = k === 'reaction' ? (v > 0 ? ref / v : 1000) : (ref ? v / ref : 1);
@@ -193,7 +193,7 @@
     var all = cur.concat(base || []), mx = Math.max.apply(null, all.map(function (x) { return x.ratio; }));
     var NICE = [2, 3, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000], hi = 2;
     NICE.some(function (v) { hi = v; return v >= mx * 1.05; });
-    var lo = 0.5, L = function (r) { return Math.max(0.03, Math.min(1, (Math.log(r) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)))); };
+    var lo = 0.25, L = function (r) { return Math.max(0.03, Math.min(1, (Math.log(r) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)))); };
     var rings = [1].concat(NICE.filter(function (v) { return v < hi; })).concat([hi]);
     if (rings.length > 5) rings = rings.filter(function (v, i) { return i === 0 || i === rings.length - 1 || [10, 100, 1000].indexOf(v) !== -1; });
     figure.setRadar({

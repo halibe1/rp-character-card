@@ -78,6 +78,8 @@
     "artPower":   { "label": "Сила боевого искусства",    "base": 100, "unit": "%", "scoped": true,  "desc": "То же, что сила атрибута, но для приёмов боевого искусства." },
     "durability": { "label": "Множитель прочности",       "base": 1,   "unit": "кг", "scoped": false, "desc": "Множитель к прочности (сила удара × 3, минимум 1500 кг)." }
   },
+  "profileRef": { "punch": 1000, "lift": 200, "speed": 20, "reaction": 200 },
+
   "statusCaps": {
     "durability": { "label": "Прочность",              "buff": 4, "extBuff": 1.5, "buffTotal": 6, "debuff": 4, "debuffTotal": 4.5 },
     "attrPower":  { "label": "Сила атрибута",          "buff": 3, "buffTotal": 3.5, "debuff": 3, "debuffTotal": 3.5 },
