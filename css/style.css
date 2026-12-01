@@ -1266,3 +1266,4 @@ body.is-capturing { cursor: progress; }
 
 .rgrid > *, .rsplit > *, .rc-b > *, .rkv-r > * { min-width: 0; }
 .rc-b { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .rnav { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; } .rnav::-webkit-scrollbar { display: none; } .rnav button { flex: none; } }
