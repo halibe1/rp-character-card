@@ -455,7 +455,7 @@
 
   var TABS = [{ id: 'abilities', label: 'Способности' }, { id: 'calc', label: 'Калькуляторы' }, { id: 'progress', label: 'Прогресс' }, { id: 'rules', label: 'Правила' }];
   var currentTab = 'calc';
-  var calcState = { whatIf: [], target: 3000, strike: null, zone: 'normal', enemyKmh: 60, dist: 2, startSt: 100, passengers: 0, area: 100, volume: 1, curSt: 30, speedRatio: 1 };
+  var calcState = { whatIf: [], target: 3000, strike: null, zone: 'normal', enemyKmh: 60, dist: 2, startSt: 100, endSrc: null, endEntry: 20, endUp: 5, endEvery: 1, endUnit: 'post', endFixed: false, area: 100, volume: 1, curSt: 30, speedRatio: 1 };
 
   function openModal(tab) {
     currentTab = tab || currentTab;
@@ -477,6 +477,30 @@
 
   var abOpen = {}, accOpen = {};
   function tabAbilities() { return AbView.render({ R: R, ch: ch, view: view, canEdit: canEdit, abOpen: abOpen }); }
+  /** Источники для калькулятора выносливости: атрибут и способности, у которых указаны траты. */
+  function endSources() {
+    var at = ch.attribute || {}, out = [];
+    if (+at.entryCost || +at.upkeepCost) out.push({ id: 'attr', label: 'Атрибут' + (at.name ? ' «' + at.name + '»' : ''), entry: +at.entryCost || 0, up: +at.upkeepCost || 0, every: +at.upkeepIntervalMin || 0, unit: 'min', fixed: false });
+    (R.derived.abilities || []).forEach(function (a) { if (a.entry !== null || a.upkeep !== null) out.push({ id: a.id, label: a.name || 'Способность', entry: a.entry || 0, up: a.upkeep || 0, every: 1, unit: 'post', fixed: !!a.fixedCost }); });
+    return out;
+  }
+  function applyEndSrc(id) {
+    var s = endSources().filter(function (x) { return x.id === id; })[0]; calcState.endSrc = id;
+    if (s) { calcState.endEntry = s.entry; calcState.endUp = s.up; calcState.endEvery = s.every || 1; calcState.endUnit = s.unit; calcState.endFixed = s.fixed; }
+  }
+  function endCalcHtml() {
+    var src = endSources(), cs = calcState;
+    if (cs.endSrc === null) applyEndSrc(src.length ? src[0].id : '');
+    var opt = function (v, l, cur) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(l) + '</option>'; };
+    return '<div class="calc"><h3>Сколько продержится способность</h3><div class="sub">Начальная трата, поддержание и запас стамины · AP ' + fmt(ch.ap, 0) + '</div>' +
+      '<label class="field">Взять траты из<select id="cEndSrc">' + opt('', 'вписать вручную', cs.endSrc) + src.map(function (s) { return opt(s.id, s.label, cs.endSrc); }).join('') + '</select></label>' +
+      '<div class="field-row"><label class="field">Начальная трата, %<input type="number" id="cEndEntry" min="0" step="1" value="' + cs.endEntry + '"></label>' +
+      '<label class="field">Поддержание, %<input type="number" id="cEndUp" min="0" step="0.5" value="' + cs.endUp + '"></label></div>' +
+      '<div class="field-row"><label class="field">Каждые<input type="number" id="cEndEvery" min="0" step="1" value="' + cs.endEvery + '"></label>' +
+      '<label class="field">Единица<select id="cEndUnit">' + opt('post', 'пост', cs.endUnit) + opt('min', 'минута', cs.endUnit) + '</select></label></div>' +
+      '<div class="field-row"><label class="field">Стамина на старте, %<input type="number" id="cStart" min="0" step="5" value="' + Math.min(cs.startSt, R.stats.stamina.value) + '"></label>' +
+      '<label class="chk" style="align-self:end;margin-bottom:10px"><input type="checkbox" id="cEndFixed"' + (cs.endFixed ? ' checked' : '') + '> фиксированные траты (AP не снижают)</label></div><div id="cAttrOut"></div></div>';
+  }
   function tabCalc() {
     var strikes = R.derived.strikes;
     if (!calcState.strike || !strikes.some(function (s) { return s.key === calcState.strike; })) calcState.strike = (strikes.filter(function (s) { return s.primary; })[0] || strikes[0]).key;
@@ -504,16 +528,14 @@
       '<div class="calc"><h3>Успеет ли среагировать</h3><div class="sub">Свободное время = время атаки − реакция</div>' +
       '<div class="field-row"><label class="field">Скорость атаки врага, км/ч<input type="number" id="cEnemy" min="0" step="5" value="' + calcState.enemyKmh + '"></label>' +
       '<label class="field">Дистанция, м<input type="number" id="cDist" min="0" step="0.5" value="' + calcState.dist + '"></label></div><div id="cReactOut"></div></div>' +
-      (sm ? '<div class="calc"><h3>Атрибут: запас времени</h3><div class="sub">Вход ' + fmt(at.entryCost || 0) + '%' + (sm.hasUpkeep ? ', поддержание ' + fmt(at.upkeepCost) + '% / ' + fmt(at.upkeepIntervalMin) + ' мин' : '') + ', AP ' + fmt(ch.ap, 0) + '</div>' +
-        '<div class="field-row"><label class="field">Стамина на старте, %<input type="number" id="cStart" min="0" step="5" value="' + Math.min(calcState.startSt, R.stats.stamina.value) + '"></label>' +
-        '<label class="field">Взять с собой людей<input type="number" id="cPass" min="0" max="10" step="1" value="' + calcState.passengers + '"></label></div><div id="cAttrOut"></div></div>' : '') +
+      endCalcHtml() +
       '<div class="calc"><h3>Восстановление стамины</h3><div class="sub">Сон 12.5%/ч, отдых 6.25%/ч, полное за 8 ч сна</div>' +
       '<label class="field">Текущая стамина, %<input type="number" id="cCur" min="0" step="5" value="' + calcState.curSt + '"></label><div id="cRecOut"></div></div>' +
       '<div class="calc"><h3>Давление</h3><div class="sub">Подъём ÷ площадь, не больше ×4 от подъёма</div>' +
       '<label class="field">Площадь контакта, см²<input type="number" id="cArea" min="0.01" step="1" value="' + calcState.area + '"></label><div id="cPressOut"></div></div>' +
       '<div class="calc"><h3>Серия ударов</h3><div class="sub">Каждая атака снижает прочность зоны на 20% от силы удара</div>' +
       '<label class="field">Во сколько раз персонаж быстрее цели<input type="number" id="cRatio" min="0" step="0.5" value="' + calcState.speedRatio + '"></label><div id="cErosionOut"></div></div>' +
-      '<div class="calc"><h3>Структуры атрибута</h3><div class="sub">Каст = реакция, +⅓ реакции за каждый 1 м³</div>' +
+      '<div class="calc"><h3>Структуры атрибута</h3><div class="sub">Каст = реакция (минимум 1 мс), +⅓ за каждый 1 м³</div>' +
       '<label class="field">Объём, м³<input type="number" id="cVol" min="0" step="0.5" value="' + calcState.volume + '"></label><div id="cStructOut"></div></div>' +
       '</div>';
   }
@@ -559,17 +581,18 @@
       }).join('') + '</tbody></table>';
     var rc = E.reactionCheck(cs.enemyKmh, R.stats.reaction.value, RULES, cs.dist);
     $('#cReactOut').innerHTML = '<div class="result' + (rc.aware ? '' : ' bad') + '"><span class="big">' + (isFinite(rc.freeMs) ? fmt(rc.freeMs, 1) + ' мс' : '∞') + '</span><br>' +
-      (rc.aware ? (rc.canCast ? 'Осознаёт атаку и успевает применить способность (каст = реакция ' + fmt(rc.reactionMs) + ' мс).' : 'Осознаёт атаку, но на способность времени не хватит.') : 'Атака быстрее реакции: персонаж её не осознаёт.') +
+      (rc.aware ? (rc.canCast ? 'Осознаёт атаку и успевает применить способность (каст = реакция, не меньше 1 мс: ' + fmt(rc.castMs) + ' мс).' : 'Осознаёт атаку, но на способность времени не хватит.') : 'Атака быстрее реакции: персонаж её не осознаёт.') +
       '<div class="formula">' + esc(rc.formula) + '</div></div>';
     if ($('#cAttrOut')) {
-      var me = E.attributeEndurance(ch, RULES, { max: R.stats.stamina.value, start: Math.min(cs.startSt, R.stats.stamina.value), ap: +ch.ap || 0, passengers: cs.passengers });
+      var me = E.staminaEndurance({ entry: cs.endEntry, upkeep: cs.endUp, every: cs.endEvery, unit: cs.endUnit, start: Math.min(cs.startSt, R.stats.stamina.value), ap: +ch.ap || 0, fixed: cs.endFixed }, RULES);
+      me.minutesTo0 = fmt(me.timeTo0, 2) + ' ' + me.unit; me.minutesToCritical = fmt(me.timeToCritical, 2) + ' ' + me.unit; me.p0 = me.timeTo0; me.pC = me.timeToCritical;
       if (!me.canEnter) $('#cAttrOut').innerHTML = '<div class="result bad"><span class="big">Не хватает стамины</span><br>' + esc(me.formulaEntry) + '</div>';
       else if (!me.hasUpkeep) $('#cAttrOut').innerHTML = '<div class="result"><span class="big">−' + fmt(me.entry, 2) + '%</span> за применение, останется ' + fmt(me.afterEntry, 1) + '%<div class="formula">' + esc(me.formulaEntry) + '</div></div>';
       else {
-        var total = Math.max(me.minutesTo0, 1);
-        $('#cAttrOut').innerHTML = '<div class="result"><span class="big">' + me.minutesToCritical + ' мин</span> до потери сознания (10%)<br><span class="big" style="font-size:18px">' + me.minutesTo0 + ' мин</span> до 0%' +
-          '<div class="timeline-bar"><div class="seg-b" style="left:0;width:' + (me.minutesToCritical / total * 100) + '%"></div><div class="seg-a" style="left:' + (me.minutesToCritical / total * 100) + '%;width:' + ((me.minutesTo0 - me.minutesToCritical) / total * 100) + '%"></div>' +
-          '<span style="left:0">вход −' + fmt(me.entry, 2) + '%</span><span style="right:0">' + me.minutesTo0 + ' мин</span></div>' +
+        var total = Math.max(me.p0, 1e-9);
+        $('#cAttrOut').innerHTML = '<div class="result"><span class="big">' + me.minutesToCritical + '</span> до потери сознания (10%)<br><span class="big" style="font-size:18px">' + me.minutesTo0 + '</span> до 0%' +
+          '<div class="timeline-bar"><div class="seg-b" style="left:0;width:' + (me.pC / total * 100) + '%"></div><div class="seg-a" style="left:' + (me.pC / total * 100) + '%;width:' + ((me.p0 - me.pC) / total * 100) + '%"></div>' +
+          '<span style="left:0">вход −' + fmt(me.entry, 2) + '%</span><span style="right:0">' + me.minutesTo0 + '</span></div>' +
           '<div class="formula">' + esc(me.formulaEntry) + '<br>' + esc(me.formulaC) + '<br>' + esc(me.formula0) + '</div></div>';
       }
     }
@@ -664,7 +687,7 @@
       sec('Подъём', ['Обеими руками; нет конечности — <code>÷2</code>; ногами <code>×1.5</code>.', 'Взрывная сила = <code>×2</code> подъёма за ½ реакции, не дольше 100 мс.', 'Давление = подъём ÷ площадь (ладонь 100 см²), максимум ×4 от подъёма.']) +
       sec('Скорость', ['Старт разгона = подъём ÷ 10 км/ч (не выше максимума), на максимум минимум 10 м.', 'Скорость атаки = скорость × 1.5.', 'Бег по воде: от 40 м/с; при массе > 100 кг — 50 м/с, +50 м/с за каждые 100 кг.']) +
       sec('Стамина', ['Объём 100%. Атрибут может добавить стамину: на старте не больше 125% (+25%), максимум 300% (+200%). Олицетворение стамину не даёт.', 'Сон 12.5%/ч, отдых 6.25%/ч, 8 ч сна — полное восстановление.', 'Критический уровень 10%: потеря сознания.', 'Каждые 100 AP — траты атрибута −5% от общей траты.']) +
-      sec('Реакция', ['Атака быстрее реакции не осознаётся.', 'Свободное время = время атаки − реакция; ближний бой (≤ 2 м) считается на 2 м.', 'Каст способности = реакция; структуры +⅓ реакции за каждый 1 м³.']) +
+      sec('Реакция', ['Атака быстрее реакции не осознаётся.', 'Свободное время = время атаки − реакция; ближний бой (≤ 2 м) считается на 2 м.', 'Каст способности = реакция, но не меньше <code>1 мс</code> (даже при реакции 0 мс); структуры +⅓ каста за каждый 1 м³.']) +
       sec('Степени ранений', r.wounds.degrees.map(function (d) { return '<b>' + esc(d.label) + '</b>: ' + esc(d.desc.toLowerCase()) + ' — ' + (d.divisor === 1 ? 'без дебаффа' : (d.all ? '<code>÷' + d.divisor + '</code> на все' : '<code>÷' + d.divisor + '</code>' + (d.accumulationCap > d.divisor ? ', в накоплении до <code>÷' + d.accumulationCap + '</code>' : ''))); })) +
       '</div></div>';
   }
@@ -1447,8 +1470,11 @@ function allocEditor(a, base, i) {
     });
     $('#modal').addEventListener('input', function (e) {
       var id = e.target.id, v = parseFloat(e.target.value);
-      var map = { cTarget: 'target', cEnemy: 'enemyKmh', cDist: 'dist', cStart: 'startSt', cPass: 'passengers', cArea: 'area', cVol: 'volume', cCur: 'curSt', cRatio: 'speedRatio' };
+      var map = { cTarget: 'target', cEnemy: 'enemyKmh', cDist: 'dist', cStart: 'startSt', cEndEntry: 'endEntry', cEndUp: 'endUp', cEndEvery: 'endEvery', cArea: 'area', cVol: 'volume', cCur: 'curSt', cRatio: 'speedRatio' };
       if (map[id]) { if (isFinite(v)) { calcState[map[id]] = v; updateCalcs(); } return; }
+      if (id === 'cEndUnit') { calcState.endUnit = e.target.value; updateCalcs(); return; }
+      if (id === 'cEndFixed') { calcState.endFixed = e.target.checked; updateCalcs(); return; }
+      if (id === 'cEndSrc') { applyEndSrc(e.target.value); ['Entry', 'Up', 'Every'].forEach(function (k) { $('#cEnd' + k).value = calcState['end' + k]; }); $('#cEndUnit').value = calcState.endUnit; $('#cEndFixed').checked = calcState.endFixed; updateCalcs(); return; }
       if (id === 'cStrike' || id === 'cZone') { calcState[id === 'cStrike' ? 'strike' : 'zone'] = e.target.value; updateCalcs(); }
     });
     $('#modalTabs').addEventListener('keydown', function (e) {

@@ -165,7 +165,8 @@
     "meleeDistanceM": 2,
     "meleeMaxM": 2,
     "structurePerM3": 0.3333333333333333,
-    "absoluteMs": 0
+    "absoluteMs": 0,
+    "minCastMs": 1
   },
 
   "wounds": {

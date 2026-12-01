@@ -931,14 +931,16 @@
   function reactionCheck(attackKmh, reactionMs, rules, distanceM) {
     var R = rules.reaction;
     var dist = distanceM === undefined || distanceM <= R.meleeMaxM ? R.meleeDistanceM : distanceM;
-    var v = kmhToMs(attackKmh), t = v > 0 ? dist / v * 1000 : Infinity, free = t - reactionMs;
-    return { distance: dist, attackTimeMs: t, reactionMs: reactionMs, freeMs: free, aware: free >= 0, canCast: free >= reactionMs,
+    var v = kmhToMs(attackKmh), t = v > 0 ? dist / v * 1000 : Infinity, free = t - reactionMs, cast = castTime(reactionMs, rules);
+    return { distance: dist, attackTimeMs: t, reactionMs: reactionMs, castMs: cast, freeMs: free, aware: free >= 0, canCast: free >= cast,
       formula: n(dist) + ' м ÷ ' + n(v, 2) + ' м/с = ' + n(t, 1) + ' мс; ' + n(t, 1) + ' − ' + n(reactionMs, 1) + ' = ' + n(free, 1) + ' мс свободного времени' };
   }
 
+  /** Время каста = реакция, но не меньше 1 мс (даже при реакции 0 мс). */
+  function castTime(reactionMs, rules) { var mn = (rules.reaction && rules.reaction.minCastMs) || 1; return Math.max(mn, reactionMs || 0); }
   function structureCast(reactionMs, volumeM3, rules) {
-    var add = reactionMs * rules.reaction.structurePerM3 * volumeM3;
-    return { value: reactionMs + add, formula: n(reactionMs, 1) + ' + ' + n(reactionMs, 1) + ' × ⅓ × ' + n(volumeM3) + ' м³ = ' + n(reactionMs + add, 1) + ' мс' };
+    var c = castTime(reactionMs, rules), add = c * rules.reaction.structurePerM3 * volumeM3;
+    return { value: c + add, formula: n(c, 1) + (c > reactionMs ? ' (минимум ' + n(c, 0) + ' мс)' : '') + ' + ' + n(c, 1) + ' × ⅓ × ' + n(volumeM3) + ' м³ = ' + n(c + add, 1) + ' мс' };
   }
 
   function apReduction(ap, rules) {
@@ -974,6 +976,23 @@
     };
   }
 
+  /**
+   * Общий калькулятор: сколько продержится любая способность.
+   * o: { entry, upkeep (% стамины), every (каждые N), unit ('post' | 'min'), start (% на старте), ap, fixed (траты не снижаются от AP) }
+   */
+  function staminaEndurance(o, rules) {
+    var st = rules.stamina, eB = num(o.entry, 0) || 0, uB = num(o.upkeep, 0) || 0, every = num(o.every, 0) || 0, start = num(o.start, 0) || 0;
+    var u = o.unit === 'min' ? 'мин' : 'пост.';
+    var entry = o.fixed || !eB ? eB : reduceCost(eB, o.ap, rules), up = o.fixed || !uB ? uB : reduceCost(uB, o.ap, rules);
+    var after = start - entry, hasUp = up > 0 && every > 0;
+    var n0 = hasUp && after > 0 ? Math.floor(after / up + 1e-9) : 0, nC = hasUp && after > st.critical ? Math.floor((after - st.critical) / up + 1e-9) : 0;
+    var red = function (b, v) { return b && Math.abs(v - b) > 1e-9 ? n(b, 2) + '% → ' + n(v, 2) + '% (AP)' : n(v, 2) + '%'; };
+    return { start: start, entry: entry, upkeep: up, every: every, unit: u, hasUpkeep: hasUp, afterEntry: after, canEnter: after > 0, critical: st.critical,
+      timesTo0: n0, timesToCritical: nC, timeTo0: n0 * every, timeToCritical: nC * every,
+      formulaEntry: 'вход ' + red(eB, entry) + (hasUp ? ', поддержание ' + red(uB, up) + ' каждые ' + n(every, 2) + ' ' + u : ''),
+      formula0: hasUp ? '(' + n(start, 1) + ' − ' + n(entry, 2) + ') ÷ ' + n(up, 2) + ' = ' + n0 + ' раз × ' + n(every, 2) + ' = ' + n(n0 * every, 2) + ' ' + u + ' (до 0%)' : '',
+      formulaC: hasUp ? '(' + n(start, 1) + ' − ' + n(entry, 2) + ' − ' + st.critical + ') ÷ ' + n(up, 2) + ' = ' + nC + ' раз × ' + n(every, 2) + ' = ' + n(nC * every, 2) + ' ' + u + ' (до ' + st.critical + '%)' : '' };
+  }
   function staminaRecovery(current, max, rules) {
     var st = rules.stamina, miss = Math.max(0, max - current);
     return { missing: miss, sleepHours: miss / st.sleepPerHour, restHours: miss / st.restPerHour,
@@ -1017,7 +1036,7 @@
   var api = {
     compute: compute, abilityStats: abilityStats, abilityTargets: abilityTargets, chain: chain, normBuff: normBuff, normalizeBuffs: normalizeBuffs, stackFactor: stackFactor,
     pressure: pressure, waterRun: waterRun, reactionCheck: reactionCheck, structureCast: structureCast,
-    attributeEndurance: attributeEndurance, staminaRecovery: staminaRecovery, woundsAgainst: woundsAgainst,
+    attributeEndurance: attributeEndurance, staminaEndurance: staminaEndurance, castTime: castTime, staminaRecovery: staminaRecovery, woundsAgainst: woundsAgainst,
     erosion: erosion, martialProgress: martialProgress, apProgress: apProgress,
     parseAbilityText: parseAbilityText, scanUpgradable: scanUpgradable, rewriteUpgradable: rewriteUpgradable, migrateAlloc: migrateAlloc, upgradeCost: upgradeCost, TAG_RE: TAG_RE, statusCap: statusCap, counterLabels: counterLabels, isUnique: isUnique, UNIQUE_KEYS: UNIQUE_KEYS, personaRules: personaRules, personaPool: personaPool, methodCheck: methodCheck, distCost: distCost, rollCost: rollCost, upgradeGain: upgradeGain, upgradeText: upgradeText, ALLOC_ORDER: ALLOC_ORDER, kmhToMs: kmhToMs, msToKmh: msToKmh, PHYS: PHYS, ALL: ALL
   };
