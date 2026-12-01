@@ -451,7 +451,7 @@
   var UNIQUE_KEYS = ['unique', 'unique2', 'unique3', 'unique4', 'unique5', 'unique6', 'unique7', 'unique8'];
   function uniqueKey(i) { return UNIQUE_KEYS[Math.min(i, UNIQUE_KEYS.length - 1)]; }
   function isUnique(k) { return /^unique\d*$/.test(k || ''); }
-  var ALLOC_ORDER = ['punch', 'lift', 'speed', 'reaction', 'durability', 'all', 'status', 'statusAll', 'statusAttr', 'unique', 'unique2', 'unique3', 'unique4', 'unique5', 'unique6', 'unique7', 'unique8', 'radius', 'other', 'heat', 'cold'];
+  var ALLOC_ORDER = ['punch', 'lift', 'speed', 'reaction', 'durability', 'all', 'status', 'statusAll', 'statusAttr', 'unique', 'unique2', 'unique3', 'unique4', 'unique5', 'unique6', 'unique7', 'unique8', 'radius', 'other', 'roll', 'heat', 'cold'];
   /** Что даёт вложение AP в показатель: число (процентные пункты, множитель или градусы). */
   function upgradeGain(key, ap, rules) {
     var u = rules.abilities.upgrade, s = (ap || 0) / u.stepAp;
@@ -501,6 +501,50 @@
     });
     return out;
   }
+  /**
+   * Дальность по методичке: шаг зависит от ИСХОДНОГО расстояния — больше 20 м +15%, от 5 до 20 м +10%, меньше 5 м +5%,
+   * каждый раз от нынешнего значения (сложный процент). Цена = число шагов × 100 AP (у олицетворения 1000 AP = 5 шагов).
+   */
+  function unitToM(u) { u = String(u || '').trim().toLowerCase(); return /^км/.test(u) ? 1000 : /^см/.test(u) ? 0.01 : /^мм/.test(u) ? 0.001 : /^м/.test(u) ? 1 : 1; }
+  function distTier(from, unit, rules) {
+    var D = rules.abilities.distance || { farOverM: 20, far: 15, midFromM: 5, mid: 10, near: 5 }, m = from * unitToM(unit);
+    return m > D.farOverM ? D.far : m >= D.midFromM ? D.mid : D.near;
+  }
+  function distCost(from, to, unit, rules) {
+    if (!(from > 0) || !(to > from + 1e-12)) return 0;
+    var U = rules.abilities.upgrade, p = distTier(from, unit, rules) / 100;
+    return Math.log(to / from) / Math.log(1 + p) / (U.distanceStepsPerStep || 1) * U.stepAp;
+  }
+  /**
+   * Ролл: {d6 2} — успех на 2 гранях из 6; {d100 30} — 30 из 100. Прокачка «было → стало»:
+   * d3–d6 (и прочие dN): +1 = 100 AP; d100: +20% от исходного порога стоит 100–250 AP по исходному порогу (пропорционально).
+   */
+  function rollCost(N, from, to, rules) {
+    var gain = to - from; if (!(gain > 1e-9)) return 0;
+    var U = rules.abilities.upgrade, k = U.stepAp / 100, R = rules.abilities.roll || {};
+    if (N === 100) {
+      var tier = (R.d100Cost || []).filter(function (t) { return from <= t.upTo; })[0] || { ap: 250 };
+      return gain / (Math.max(from, 1) * (R.d100MaxGainPct || 20) / 100) * tier.ap * k;
+    }
+    return gain * U.stepAp;
+  }
+  function rollWarn(N, from, to, rules) {
+    var R = rules.abilities.roll || {}, out = [], cap = (R.smallCaps || {})[N];
+    if (N <= 2) { if (to > from) out.push('d2 прокачать нельзя (гарантированный эффект)'); return out; }
+    if (N === 100) {
+      if (to > from * (1 + (R.d100MaxGainPct || 20) / 100) + 1e-9) out.push('d100: порог можно поднять не больше чем на ' + (R.d100MaxGainPct || 20) + '% от исходного (' + n(from, 0) + ' → ' + n(from * (1 + (R.d100MaxGainPct || 20) / 100), 1) + ')');
+      if (to > (R.d100Max || 70)) out.push('d100: порог не выше ' + (R.d100Max || 70) + ' (шанс провала не меньше 30%)');
+      return out;
+    }
+    if (cap && to > cap) out.push('d' + N + ': порог не больше ' + cap + ' (половина кубика)');
+    if (to - from > (R.smallMaxGain || 1)) out.push('d' + N + ': при прокачке порог растёт не больше чем на ' + (R.smallMaxGain || 1));
+    return out;
+  }
+  function rollSeg(Nstr, fromStr, toStr, rules) {
+    var N = parseInt(Nstr, 10), from = pnum(fromStr), to = toStr ? pnum(toStr) : from, cost = rollCost(N, from, to, rules), ch = N ? Math.min(1, to / N) : 0;
+    return { roll: { N: N, from: from, to: to, chance: ch, cost: cost, warn: rollWarn(N, from, to, rules),
+      formula: 'd' + N + ': успех на ' + n(to, 0) + ' из ' + N + ' = ' + n(ch * 100, 1) + '%' + (to !== from ? ' (было ' + n(from, 0) + ', прокачка ' + n(cost, 0) + ' AP)' : '') } };
+  }
   /** Стоимость прокачки в AP: прирост (п. п. или °C) ÷ прирост за шаг × шаг. */
   function upgradeCost(pool, gain, rules) {
     var U = rules.abilities.upgrade, per = upgradeGain(pool, U.stepAp, rules);
@@ -509,10 +553,10 @@
   function scaledSeg(numStr, suffix, scope, power, rules, forced, num2Str) {
     var num = pnum(numStr), cur = num2Str ? pnum(num2Str) : num, sc = power.scopes[scope] ? scope : 'all';
     var F = power.scopes[sc].value / power.base, D = num ? cur / num : 1, value = cur * F, pool = sc === 'radius' ? 'radius' : 'other';
-    var pp = (D - 1) * 100, cost = upgradeCost(pool, pp, rules);
+    var pp = (D - 1) * 100, cost = pool === 'radius' ? distCost(num, cur, suffix, rules) : upgradeCost(pool, pp, rules), tierP = pool === 'radius' ? distTier(num, suffix, rules) : 0;
     return { scaled: { num: num, cur: cur, suffix: suffix, scope: sc, scopeLabel: rules.scopes[sc].label, F: F, D: D, pool: pool, gainPp: pp, allocAp: cost, cost: cost,
       valueNoUpgrade: num * F, value: value, forced: !!forced,
-      formula: n(num, 2) + (D !== 1 ? ' → ' + n(cur, 2) + ' (прокачка +' + n(pp, 1) + '% от начального, ' + n(cost, 0) + ' AP)' : '') + ' × ' + n(F, 3) + ' (сила атрибута, ' + rules.scopes[sc].label.toLowerCase() + ') = ' + n(value, 2) } };
+      formula: n(num, 2) + (D !== 1 ? ' → ' + n(cur, 2) + (tierP ? ' (прокачка ×' + n(D, 3) + ': шаги по +' + tierP + '% от нынешнего, ' + n(cost, 0) + ' AP)' : ' (прокачка +' + n(pp, 1) + '% от начального, ' + n(cost, 0) + ' AP)') : '') + ' × ' + n(F, 3) + ' (сила атрибута, ' + rules.scopes[sc].label.toLowerCase() + ') = ' + n(value, 2) } };
   }
   function expandPlain(text, power, rules) {
     var units = (rules.abilities.scaleUnits || []), out = [];
@@ -559,11 +603,12 @@
       }
       if (last < chunk.length) out.push({ text: chunk.slice(last) });
     }
-    var re = /\{([=~])\s*(?:(radius|power|speed|all|радиус|мощность|скорость|все)\s+)?([^{}]*?)\s*\}/gi, last = 0, m;
+    var re = /\{([=~])\s*(?:(radius|power|speed|all|радиус|мощность|скорость|все)\s+)?([^{}]*?)\s*\}|\{\s*(?:(?:ролл|roll|бросок)\s*)?[dдк](\d+)[\s:]+(\d+)(?:\s*(?:→|->|=>|>)\s*(\d+))?\s*\}/gi, last = 0, m;
     text = String(text || '');
     while ((m = re.exec(text)) !== null) {
       plain(text.slice(last, m.index));
-      if (m[1] === '=') out.push({ fixed: m[3] });
+      if (m[4]) out.push(rollSeg(m[4], m[5], m[6], rules));
+      else if (m[1] === '=') out.push({ fixed: m[3] });
       else {
         var nm = /^(\d+(?:[.,]\d+)?)(?:\s*(?:→|->|=>)\s*(\d+(?:[.,]\d+)?))?([\s\S]*)$/.exec(m[3]);
         if (nm) { out.push(scaledSeg(nm[1], '', m[2] ? SCOPE_ALIAS[m[2].toLowerCase()] : 'all', power, rules, true, nm[2])); if (nm[3]) out.push({ text: nm[3] }); }
@@ -609,6 +654,7 @@
         if (it.pool === 'heat' && it.from > L.heatMax) out.push('Нагрев ' + n0(it.from) + ' °C — больше лимита ' + who + ' (' + L.heatMax + ' °C)');
         if (it.pool === 'cold' && it.from < L.coldMin) out.push('Охлаждение ' + n0(it.from) + ' °C — ниже лимита ' + who + ' (' + L.coldMin + ' °C)');
       }
+      if (it.kind === 'roll') rollWarn(it.N, it.from, it.to, rules).forEach(function (w) { out.push(w); });
       if (it.kind === 'scaled' && it.pool === 'radius') {
         var u = String(it.unit || '').toLowerCase(), k = /^км/.test(u) ? 1000 : /^см/.test(u) ? 0.01 : /^мм/.test(u) ? 0.001 : /^м/.test(u) ? 1 : 0;
         if (k && it.from * k > L.distanceMaxM) out.push('Расстояние ' + n0(it.from) + ' ' + it.unit + ' — больше лимита ' + who + ' (' + L.distanceMaxM + ' м)');
@@ -650,6 +696,7 @@
       });
       if (auto) t = t.replace(auto, function (all, num, gap, u) {
         var pool = scopeOf(u) === 'radius' ? 'radius' : 'other', gn = g(pool); if (!gn) return all;
+        if (pool === 'radius') { var U0 = rules.abilities.upgrade, st = parseFloat(al.radius) / U0.stepAp * (U0.distanceStepsPerStep || 1); return num + ' → ' + fmtNum(pnum(num) * Math.pow(1 + distTier(pnum(num), u, rules) / 100, st)) + gap + u; }
         return num + ' → ' + fmtNum(pnum(num) * (1 + gn / 100)) + gap + u;
       });
       return t;
@@ -707,7 +754,8 @@
       if (it.kind === 'tag') gp = it.mark === 'x' || (it.mark === '' && it.childMul) ? (it.to - it.from) * 100 : it.to - it.from;
       else if (it.kind === 'temp') gp = it.pool === 'cold' ? Math.abs(it.to) - Math.abs(it.from) : it.to - it.from;
       else gp = it.from ? (it.to / it.from - 1) * 100 : 0;
-      it.gain = gp; it.cost = upgradeCost(it.pool, gp, rules);
+      if (it.kind === 'roll') gp = it.to - it.from;
+      it.gain = gp; it.cost = it.kind === 'roll' ? rollCost(it.N, it.from, it.to, rules) : it.pool === 'radius' ? distCost(it.from, it.to, it.unit, rules) : upgradeCost(it.pool, gp, rules);
       out.push(it);
     }
     function plain(field, text, s0, e0) {
@@ -749,6 +797,8 @@
             unit: mk === 'x' || (mk === '' && child && !ek) ? '×' : '%', from: f2, to: tm[6] ? pnum(tm[6]) : f2 }, text);
           continue;
         }
+        var rm = /^\{\s*((?:(?:ролл|roll|бросок)\s*)?[dдк])(\d+)[\s:]+(\d+)(?:\s*(?:→|->|=>|>)\s*(\d+))?\s*\}$/i.exec(tag);
+        if (rm) { var rf = pnum(rm[3]); fin({ field: field, start: m.index, end: re.lastIndex, kind: 'roll', pool: 'roll', label: 'Ролл d' + rm[2], unit: 'из ' + rm[2], N: parseInt(rm[2], 10), prefix: rm[1], from: rf, to: rm[4] ? pnum(rm[4]) : rf }, text); continue; }
         var fm = /^\{~\s*((?:radius|power|speed|all|радиус|мощность|скорость|все)\s+)?(\d+(?:[.,]\d+)?)(?:\s*(?:→|->|=>)\s*(\d+(?:[.,]\d+)?))?([\s\S]*)\}$/i.exec(tag);
         if (fm) { var f3 = pnum(fm[2]); fin({ field: field, start: m.index, end: re.lastIndex, kind: 'forced', pool: 'other', label: 'Число', unit: fm[4].trim(), scopeWord: fm[1] || '', rest: fm[4], from: f3, to: fm[3] ? pnum(fm[3]) : f3 }, text); }
       }
@@ -769,6 +819,7 @@
       var cold = it.pool === 'cold', fa = fmtNum(Math.abs(from)), ta = fmtNum(Math.abs(to));
       s = (cold ? '-' : (it.sign === '+' ? '+' : (from < 0 ? '-' : ''))) + fa + (same ? '' : ' → ' + (cold || to < 0 ? '-' : '') + ta) + it.gap + it.suffix;
     } else if (it.kind === 'scaled') s = f + (same ? '' : ' → ' + t) + it.gap + it.unit;
+    else if (it.kind === 'roll') s = '{' + it.prefix + it.N + ' ' + f + (same ? '' : ' → ' + t) + '}';
     else s = '{~ ' + it.scopeWord + f + (same ? '' : ' → ' + t) + it.rest + '}';
     return text.slice(0, it.start) + s + text.slice(it.end);
   }
@@ -831,6 +882,7 @@
       });
       return [].concat.apply([], raw.map(function (s) { return s.text !== undefined && !s.missing ? expandPlain(s.text, power, rules) : [s]; })).map(function (x) {
         if (x.temp) { temps.push(x.temp); spend(x.temp.key, x.temp.cost, { label: x.temp.key === 'cold' ? 'Охлаждение' : 'Нагрев', pool: x.temp.key, from: n(x.temp.num, 1) + ' °C', to: n(x.temp.num + (x.temp.key === 'cold' ? -x.temp.gain : x.temp.gain), 1) + ' °C', gain: (x.temp.key === 'cold' ? '−' : '+') + n(Math.abs(x.temp.gain), 1) + ' °C' }); }
+        if (x.roll) spend('roll', x.roll.cost, { label: 'Ролл d' + x.roll.N, pool: 'roll', from: n(x.roll.from, 0) + '/' + x.roll.N, to: n(x.roll.to, 0) + '/' + x.roll.N, gain: '+' + n(x.roll.to - x.roll.from, 0) });
         if (x.scaled) spend(x.scaled.pool, x.scaled.cost, { label: x.scaled.pool === 'radius' ? 'Радиус / дальность' : 'Число', pool: x.scaled.pool, from: n(x.scaled.num, 2) + x.scaled.suffix, to: n(x.scaled.cur, 2) + x.scaled.suffix, gain: '+' + n(x.scaled.gainPp, 1) + '%' });
         return x;
       }); }
@@ -967,7 +1019,7 @@
     pressure: pressure, waterRun: waterRun, reactionCheck: reactionCheck, structureCast: structureCast,
     attributeEndurance: attributeEndurance, staminaRecovery: staminaRecovery, woundsAgainst: woundsAgainst,
     erosion: erosion, martialProgress: martialProgress, apProgress: apProgress,
-    parseAbilityText: parseAbilityText, scanUpgradable: scanUpgradable, rewriteUpgradable: rewriteUpgradable, migrateAlloc: migrateAlloc, upgradeCost: upgradeCost, TAG_RE: TAG_RE, statusCap: statusCap, counterLabels: counterLabels, isUnique: isUnique, UNIQUE_KEYS: UNIQUE_KEYS, personaRules: personaRules, personaPool: personaPool, methodCheck: methodCheck, upgradeGain: upgradeGain, upgradeText: upgradeText, ALLOC_ORDER: ALLOC_ORDER, kmhToMs: kmhToMs, msToKmh: msToKmh, PHYS: PHYS, ALL: ALL
+    parseAbilityText: parseAbilityText, scanUpgradable: scanUpgradable, rewriteUpgradable: rewriteUpgradable, migrateAlloc: migrateAlloc, upgradeCost: upgradeCost, TAG_RE: TAG_RE, statusCap: statusCap, counterLabels: counterLabels, isUnique: isUnique, UNIQUE_KEYS: UNIQUE_KEYS, personaRules: personaRules, personaPool: personaPool, methodCheck: methodCheck, distCost: distCost, rollCost: rollCost, upgradeGain: upgradeGain, upgradeText: upgradeText, ALLOC_ORDER: ALLOC_ORDER, kmhToMs: kmhToMs, msToKmh: msToKmh, PHYS: PHYS, ALL: ALL
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPEngine = api;

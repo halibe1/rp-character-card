@@ -1169,3 +1169,6 @@ body.is-capturing { cursor: progress; }
 /* предупреждения методички */
 .meth-warn { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font-size: 12px; line-height: 1.45; color: #f5d0fe; background: rgba(232, 121, 249, .1); border: 1px solid rgba(232, 121, 249, .45); }
 .meth-warn b { color: #f0abfc; }
+
+.ab-roll { white-space: nowrap; }
+.ab-roll.warn { outline: 1px dashed #e879f9; outline-offset: 2px; }

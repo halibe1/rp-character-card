@@ -353,9 +353,9 @@ test('пример: 100 AP в радиус, 300 в силу, 300 в скорос
   const m = upg('{speed 910%} {durability 280%} {punch 910%} радиус 100 см', { radius: 100, punch: 300, speed: 300, durability: 300 }, 1000);
   near(m.allocTotal, 1000); near(m.allocFree, 0); near(line(m, 'speed').bonusPp, 90);
 });
-test('радиус: 100 см при 100 AP в радиус становится 115 (+15% от начального); 200 AP → 130; другие единицы не затронуты', () => {
+test('радиус (старые вложения): 100 см — ближняя дистанция, +5% от нынешнего: 100 AP → 105, 200 AP → 110,25; кг не затронуты', () => {
   const sc = (al) => upg('радиус 100 см и 20 кг', al, 300).segments.filter(x => x.scaled);
-  near(sc({ radius: 100 })[0].scaled.value, 115, 1e-9); near(sc({ radius: 200 })[0].scaled.value, 130, 1e-9);
+  near(sc({ radius: 100 })[0].scaled.value, 105, 1e-9); near(sc({ radius: 200 })[0].scaled.value, 110.25, 1e-9);
   near(sc({ radius: 100 })[1].scaled.value, 20, 1e-9);
 });
 test('прокачка складывается с силой атрибута: (910% + 30%) × F', () => {
@@ -558,8 +558,15 @@ test('температура: 500 → 660 °C = 200 AP; холод -50 → -60 �
   const a = upg('Пламя 500 → 660 °C, лёд -50 → -60 °C', {}, 400);
   near(a.temps[0].value, 660); near(a.temps[1].value, -60); near(a.allocTotal, 400, 1e-9);
 });
-test('расстояние: 10 → 13 м = +30% от начального = 200 AP', () => {
-  const a = upg('Радиус 10 → 13 м', {}, 200); near(a.allocTotal, 200, 1e-9); near(a.segments.find(s => s.scaled).scaled.value, 13, 1e-9);
+test('дальность по ярусам: 10 м (5–20 м) +10% от нынешнего: 10 → 12,1 м = 200 AP; 30 м (>20) +15%: 30 → 34,5 = 100 AP; 2 м (<5) +5%: 2 → 2,1 = 100 AP', () => {
+  const a = upg('Радиус 10 → 12.1 м', {}, 200); near(a.allocTotal, 200, 1e-6); near(a.segments.find(s => s.scaled).scaled.value, 12.1, 1e-9);
+  near(upg('Дальность 30 → 34.5 м', {}, 0).allocTotal, 100, 1e-6); near(upg('Рывок 2 → 2.1 м', {}, 0).allocTotal, 100, 1e-6);
+  near(upg('Дальность 1 → 1.15 км', {}, 0).allocTotal, 100, 1e-6);
+});
+test('олицетворение: 1000 AP = 5 шагов дальности (30 м → 30 × 1,15⁵)', () => {
+  const c = clone(KENOS); c.ap = 3000;
+  c.abilities = [{ id: 'o', name: 'O', persona: true, personaAp: 2000, description: 'Радиус 30 → ' + (30 * Math.pow(1.15, 5)).toFixed(4) + ' м' }];
+  near(run(c, 'base').derived.abilities[0].allocTotal, 1000, 0.01);
 });
 test('олицетворение: {сила 100% → 250%} = 1000 AP', () => {
   const c = clone(KENOS); c.ap = 3000;
@@ -708,5 +715,20 @@ test('олицетворение: два стата по +200% можно, тр�
   assert.strictEqual(E.methodCheck(three, E.scanUpgradable(three, PR), RULES).length, 3);
 });
 
+section('Роллы');
+test('{d6 2 → 3}: +1 = 100 AP, шанс 50%; d6 до 4 — предупреждение (больше половины и больше +1)', () => {
+  const a = upg('Шанс {d6 2 → 3}', {}, 100), r = a.segments.find(s => s.roll).roll;
+  near(a.allocTotal, 100, 1e-9); near(r.chance, 0.5, 1e-9); assert.strictEqual(r.warn.length, 0);
+  assert.strictEqual(upg('{d6 2 → 4}', {}, 0).segments.find(s => s.roll).roll.warn.length, 2);
+});
+test('{d100 30 → 36}: +20% порога = 150 AP; {d100 20 → 22} = половина от 100 AP; выше 70 и больше +20% — предупреждения', () => {
+  near(upg('{d100 30 → 36}', {}, 0).allocTotal, 150, 1e-9); near(upg('{ролл d100 20 → 22}', {}, 0).allocTotal, 50, 1e-9);
+  assert.strictEqual(upg('{d100 60 → 75}', {}, 0).segments.find(s => s.roll).roll.warn.length, 2);
+});
+test('d2 не качается; форма находит ролл и переписывает «было → стало»', () => {
+  assert.strictEqual(upg('{d2 1 → 2}', {}, 0).segments.find(s => s.roll).roll.warn.length, 1);
+  const a = { id: 'r', description: 'Удача {d6 2}.' }, it = E.scanUpgradable(a, RULES);
+  assert.strictEqual(it[0].kind, 'roll'); assert.strictEqual(E.rewriteUpgradable(a.description, it[0], 2, 3), 'Удача {d6 2 → 3}.');
+});
 console.log('\n' + (failed ? '✗ ПРОВАЛЕНО: ' + failed + ', ' : '') + 'пройдено: ' + passed + ' из ' + (passed + failed));
 process.exit(failed ? 1 : 0);

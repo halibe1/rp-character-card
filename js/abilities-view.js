@@ -65,6 +65,10 @@
           if (!tp.gain && !tp.capped && Math.abs((tp.power || 1) - 1) < 1e-9) return esc((tp.plus ? '+' : '') + fmt(tp.num, tp.num % 1 ? 1 : 0).replace('-', '−') + tp.suffix);
           return '<span class="ab-sc ab-temp ' + tp.key + '"' + tipAttr(cold ? 'Охлаждение' : 'Нагрев', tp.formula, 'Было ' + fmt(tp.num, 1) + ' °C. ' + (Math.abs((tp.power || 1) - 1) > 1e-9 ? 'Сила атрибута ×' + fmt(tp.power, 2) + ' (мощность) меняет температуру: ' + fmt(tp.raw, 1) + ' → ' + fmt(tp.raw * tp.power, 1) + ' °C. ' : '') + (tp.capped ? 'Предел системы статусов: от ' + RULES.statusCaps.temperature.min + ' до ' + RULES.statusCaps.temperature.max + ' °C. ' : '') + (cold ? 'Каждые ' + (a.upgrade || RULES.abilities.upgrade).stepAp + ' AP понижают температуру на ' + (a.upgrade || RULES.abilities.upgrade).coldPerStep + ' °C.' : 'Каждые ' + (a.upgrade || RULES.abilities.upgrade).stepAp + ' AP повышают максимальную температуру на ' + (a.upgrade || RULES.abilities.upgrade).heatPerStep + ' °C.') + allocBlock(a, tp.key)) + '>' + esc(shown) + (tp.gain ? '<span class="ab-up" title="прокачано">▲</span>' : '') + '</span>';
         }
+        if (s.roll) {
+          var rl = s.roll;
+          return '<span class="ab-sc ab-roll' + (rl.warn.length ? ' warn' : '') + '"' + tipAttr('Ролл d' + rl.N, rl.formula, (rl.to !== rl.from ? 'Было ' + fmt(rl.from, 0) + ' из ' + rl.N + '. ' : '') + 'Порог — сколько граней дают успех.' + (rl.warn.length ? '<br>⚠ ' + rl.warn.map(esc).join('<br>⚠ ') : '') + allocBlock(a, 'roll')) + '>🎲 d' + rl.N + ': ' + fmt(rl.to, 0) + '/' + rl.N + ' (' + fmt(rl.chance * 100, rl.chance * 100 % 1 ? 1 : 0) + '%)' + (rl.to > rl.from ? '<span class="ab-up" title="прокачано">▲</span>' : '') + '</span>';
+        }
         if (s.fixed !== undefined) return '<span class="ab-fix"' + tipAttr('Не меняется', null, 'Это число помечено исключением: сила атрибута его не увеличивает.') + '>' + esc(s.fixed) + '</span>';
         if (s.scaled) {
           var c = s.scaled, shown = fmt(c.value, Math.abs(c.value - Math.round(c.value)) < 1e-9 ? 0 : 2);

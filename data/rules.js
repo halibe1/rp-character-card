@@ -211,8 +211,11 @@
     "max": 12,
     "maxImages": 6,
     "upgrade": { "stepAp": 100, "physPercentPerStep": 30, "durabilityPercentPerStep": 20, "staminaPercentPerStep": 10, "statusPercentPerStep": 15, "attrStatusPercentPerStep": 10, "distancePercentPerStep": 15, "heatPerStep": 80, "coldPerStep": 5 },
-    "personaUpgrade": { "stepAp": 1000, "physPercentPerStep": 150, "durabilityPercentPerStep": 100, "staminaPercentPerStep": 0, "statusPercentPerStep": 75, "attrStatusPercentPerStep": 50, "distancePercentPerStep": 75, "heatPerStep": 400, "coldPerStep": 25 },
+    "personaUpgrade": { "stepAp": 1000, "distanceStepsPerStep": 5, "physPercentPerStep": 150, "durabilityPercentPerStep": 100, "staminaPercentPerStep": 0, "statusPercentPerStep": 75, "attrStatusPercentPerStep": 50, "distancePercentPerStep": 75, "heatPerStep": 400, "coldPerStep": 25 },
     "personaUnlockAp": 1000,
+    "distance": { "farOverM": 20, "far": 15, "midFromM": 5, "mid": 10, "near": 5 },
+    "roll": { "smallCaps": { "3": 2, "4": 2, "5": 3, "6": 3 }, "smallMaxGain": 1, "d100MaxGainPct": 20, "d100Max": 70,
+              "d100Cost": [ { "upTo": 20, "ap": 100 }, { "upTo": 30, "ap": 150 }, { "upTo": 50, "ap": 200 }, { "upTo": 100, "ap": 250 } ] },
     "effects": {
       "buff":   { "label": "Бафф союзника", "aliases": ["бафф", "баф", "buff", "союзник", "усиление"] },
       "debuff": { "label": "Дебафф врага",  "aliases": ["дебафф", "дебаф", "debuff", "враг", "ослабление"] },
