@@ -352,7 +352,7 @@
       drow('Подъём ногами', fmt(d.liftLegs.value, 0), 'кг', 'без конечности: ' + fmt(d.liftOneLimb.value, 0) + ' кг', 'Подъём', d.liftLegs.formula + '; ' + d.liftOneLimb.formula),
       drow('Разгон', fmt(d.accel.effectiveStart), 'км/ч', d.accel.instantMax ? 'сразу максимум · ' + d.accel.distanceM + ' м' : 'старт · ' + d.accel.distanceM + ' м до макс.', 'Стартовая скорость разгона', d.accel.formula),
       drow('Своя атака вблизи', fmt(mt.attackTimeMs, 0), 'мс', 'свободно ' + fmt(mt.freeMs, 0) + ' мс', 'Время атаки на 2 м', mt.formula, 'Ближний бой (≤ 2 м) считается на 2 м. Каст способности = реакция (' + fmt(R.stats.reaction.value) + ' мс).'),
-      sm && sm.hasUpkeep ? drow('Атрибут: запас', sm.minutesToCritical + '–' + sm.minutesTo0, 'мин', 'до 10% / до 0%', 'Сколько продержит способность', sm.formulaC + ' · ' + sm.formula0, 'Вход ' + esc(sm.formulaEntry) + ', поддержание −' + fmt(sm.upkeep, 2) + '% каждые ' + sm.interval + ' мин. На 10% персонаж теряет сознание.') : '',
+      sm && sm.hasUpkeep ? drow('Атрибут: запас', sm.minutesTo0, 'мин', 'до 0% стамины', 'Сколько продержит способность', sm.formula0, 'Вход ' + esc(sm.formulaEntry) + ', поддержание −' + fmt(sm.upkeep, 2) + '% каждые ' + sm.interval + ' мин.') : '',
       drow('Бег по воде', d.water.available ? 'доступен' : 'недоступен', '', d.water.available ? '' : 'не хватает ' + fmt(d.water.deficitMs, 2) + ' м/с (' + fmt(d.water.deficitKmh, 0) + ' км/ч)', 'Бег по воде', d.water.formula, 'От 40 м/с; при массе > 100 кг — 50 м/с и +50 м/с за каждые следующие 100 кг.', d.water.available ? '' : 'locked')
     ];
     $('#derivedGrid').innerHTML = main.join('') +
@@ -589,16 +589,15 @@
       if (!me.canEnter) $('#cAttrOut').innerHTML = '<div class="result bad"><span class="big">Не хватает стамины</span><br>' + esc(me.formulaEntry) + '</div>';
       else if (!me.hasUpkeep) $('#cAttrOut').innerHTML = '<div class="result"><span class="big">−' + fmt(me.entry, 2) + '%</span> за применение, останется ' + fmt(me.afterEntry, 1) + '%<div class="formula">' + esc(me.formulaEntry) + '</div></div>';
       else {
-        var total = Math.max(me.p0, 1e-9);
-        $('#cAttrOut').innerHTML = '<div class="result"><span class="big">' + me.minutesToCritical + '</span> до потери сознания (10%)<br><span class="big" style="font-size:18px">' + me.minutesTo0 + '</span> до 0%' +
-          '<div class="timeline-bar"><div class="seg-b" style="left:0;width:' + (me.pC / total * 100) + '%"></div><div class="seg-a" style="left:' + (me.pC / total * 100) + '%;width:' + ((me.p0 - me.pC) / total * 100) + '%"></div>' +
+        $('#cAttrOut').innerHTML = '<div class="result"><span class="big">' + me.minutesTo0 + '</span> до 0% стамины' +
+          '<div class="timeline-bar"><div class="seg-b" style="left:0;width:100%"></div>' +
           '<span style="left:0">вход −' + fmt(me.entry, 2) + '%</span><span style="right:0">' + me.minutesTo0 + '</span></div>' +
-          '<div class="formula">' + esc(me.formulaEntry) + '<br>' + esc(me.formulaC) + '<br>' + esc(me.formula0) + '</div></div>';
+          '<div class="formula">' + esc(me.formulaEntry) + '<br>' + esc(me.formula0) + '</div></div>';
       }
     }
     var rec = E.staminaRecovery(cs.curSt, R.stats.stamina.value, RULES);
-    $('#cRecOut').innerHTML = '<div class="result' + (cs.curSt <= RULES.stamina.critical ? ' bad' : '') + '"><span class="big">' + fmt(rec.sleepHours, 2) + ' ч</span> сна · <b>' + fmt(rec.restHours, 2) + ' ч</b> отдыха' +
-      (cs.curSt <= RULES.stamina.critical ? '<br>Критический уровень: персонаж без сознания.' : '') + '<div class="formula">' + esc(rec.formula) + '</div></div>';
+    $('#cRecOut').innerHTML = '<div class="result"><span class="big">' + fmt(rec.sleepHours, 2) + ' ч</span> сна · <b>' + fmt(rec.restHours, 2) + ' ч</b> отдыха' +
+      '<div class="formula">' + esc(rec.formula) + '</div></div>';
     var pr = E.pressure(R.stats.lift.value, Math.max(0.01, cs.area), RULES);
     $('#cPressOut').innerHTML = '<div class="result"><span class="big">' + fmt(pr.value, 2) + ' кг/см²</span>' + (pr.capped ? '<br>Упёрлись в потолок ×' + RULES.lift.pressureMaxMultiplier : '') + '<div class="formula">' + esc(pr.formula) + '</div></div>';
     var er = E.erosion(strike.value, cs.target, cs.speedRatio, RULES);
@@ -686,7 +685,7 @@
       '</div><div>' +
       sec('Подъём', ['Обеими руками; нет конечности — <code>÷2</code>; ногами <code>×1.5</code>.', 'Взрывная сила = <code>×2</code> подъёма за ½ реакции, не дольше 100 мс.', 'Давление = подъём ÷ площадь (ладонь 100 см²), максимум ×4 от подъёма.']) +
       sec('Скорость', ['Старт разгона = подъём ÷ 10 км/ч (не выше максимума), на максимум минимум 10 м.', 'Скорость атаки = скорость × 1.5.', 'Бег по воде: от 40 м/с; при массе > 100 кг — 50 м/с, +50 м/с за каждые 100 кг.']) +
-      sec('Стамина', ['Объём 100%. Атрибут может добавить стамину: на старте не больше 125% (+25%), максимум 300% (+200%). Олицетворение стамину не даёт.', 'Сон 12.5%/ч, отдых 6.25%/ч, 8 ч сна — полное восстановление.', 'Критический уровень 10%: потеря сознания.', 'Каждые 100 AP — траты атрибута −5% от общей траты.']) +
+      sec('Стамина', ['Объём 100%. Атрибут может добавить стамину: на старте не больше 125% (+25%), максимум 300% (+200%). Олицетворение стамину не даёт.', 'Сон 12.5%/ч, отдых 6.25%/ч, 8 ч сна — полное восстановление.', 'Потери сознания нет: даже на 0% стамины персонаж в порядке (последствия могут быть только у самой способности).', 'Каждые 100 AP — траты атрибута −5% от общей траты.']) +
       sec('Реакция', ['Атака быстрее реакции не осознаётся.', 'Свободное время = время атаки − реакция; ближний бой (≤ 2 м) считается на 2 м.', 'Каст способности = реакция, но не меньше <code>1 мс</code> (даже при реакции 0 мс); структуры +⅓ каста за каждый 1 м³.']) +
       sec('Степени ранений', r.wounds.degrees.map(function (d) { return '<b>' + esc(d.label) + '</b>: ' + esc(d.desc.toLowerCase()) + ' — ' + (d.divisor === 1 ? 'без дебаффа' : (d.all ? '<code>÷' + d.divisor + '</code> на все' : '<code>÷' + d.divisor + '</code>' + (d.accumulationCap > d.divisor ? ', в накоплении до <code>÷' + d.accumulationCap + '</code>' : ''))); })) +
       '</div></div>';

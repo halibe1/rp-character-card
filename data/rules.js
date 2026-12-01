@@ -153,7 +153,7 @@
   },
 
   "stamina": {
-    "critical": 10,
+    "critical": 0,
     "sleepPerHour": 12.5,
     "restPerHour": 6.25,
     "apStep": 100,

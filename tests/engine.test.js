@@ -735,9 +735,9 @@ test('каст не меньше 1 мс: реакция 0 → каст 1 мс; �
   near(E.castTime(0, RULES), 1); near(E.castTime(164.3, RULES), 164.3);
   near(E.structureCast(0, 1, RULES).value, 4 / 3, 1e-9); assert.strictEqual(E.reactionCheck(60, 0, RULES).castMs, 1);
 });
-test('выносливость: 100%, вход 20%, 5% за пост → 14 постов до 10%, 16 до 0% при AP 0', () => {
+test('выносливость: 100%, вход 20%, 5% за пост → 16 постов до 0% при AP 0 (потери сознания нет)', () => {
   const r = E.staminaEndurance({ entry: 20, upkeep: 5, every: 1, unit: 'post', start: 100, ap: 0 }, RULES);
-  assert.strictEqual(r.timeToCritical, 14); assert.strictEqual(r.timeTo0, 16); assert.strictEqual(r.unit, 'пост.');
+  assert.strictEqual(r.timeToCritical, 16); assert.strictEqual(r.timeTo0, 16); assert.strictEqual(r.unit, 'пост.');
 });
 test('выносливость: AP снижают траты, фиксированные — нет; минуты × интервал', () => {
   const a = E.staminaEndurance({ entry: 20, upkeep: 5, every: 3, unit: 'min', start: 100, ap: 1000 }, RULES);
