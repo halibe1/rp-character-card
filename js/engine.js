@@ -367,7 +367,7 @@
     d.progress = { martial: martialProgress(num(ch.sp, 0), rules), ap: apProgress(num(ch.ap, 0), rules) };
 
     /* способности атрибута: статы считаются от текущих статов персонажа */
-    d.abilities = abilityStats(ch.abilities, { punch: S('punch'), speed: S('speed'), durability: d.durability.value, lift: S('lift'), reaction: S('reaction') }, mods.attrPower, ch.ap, rules);
+    d.abilities = abilityStats(ch.abilities, { punch: S('punch'), speed: S('speed'), durability: d.durability.value, lift: S('lift'), reaction: S('reaction') }, mods.attrPower, ch.ap, rules, (ch.attribute && ch.attribute.classification) || 'universal');
 
     d.gradual = { posts: posts, list: gradual, active: mode !== 'base' };
     d.gift = { key: ch.gift || '', label: gift.label, short: gift.short, desc: gift.desc, pros: gift.pros || [], cons: gift.cons || [] };
@@ -458,7 +458,7 @@
     if (key === 'status') return s * u.statusPercentPerStep;
     if (key === 'statusAttr') return s * (u.attrStatusPercentPerStep != null ? u.attrStatusPercentPerStep : u.statusPercentPerStep);
     if (key === 'durability') return s * (u.durabilityPercentPerStep != null ? u.durabilityPercentPerStep : u.physPercentPerStep);
-    if (isUnique(key)) return s * u.physPercentPerStep;
+    if (isUnique(key)) return s * (u.uniquePercentPerStep != null ? u.uniquePercentPerStep : u.physPercentPerStep);
     if (key === 'statusAll') return s * u.statusPercentPerStep / ((rules.abilities.allStats || [1, 2, 3, 4]).length);
     if (key === 'all') return s * u.physPercentPerStep / ((rules.abilities.allStats || [1, 2, 3, 4]).length);
     if (key === 'heat') return s * u.heatPerStep;
@@ -667,6 +667,28 @@
     var pu = rules.abilities.personaUpgrade; if (!pu) return rules;
     return Object.assign({}, rules, { abilities: Object.assign({}, rules.abilities, { upgrade: pu }) });
   }
+  /**
+   * Классификация атрибута меняет прирост за шаг прокачки: физ. статы, прочность (тело / выживание),
+   * эффекты на других (бафы, дебаффы, температура). Стамина, счётчики, дальность и роллы не меняются.
+   */
+  function classRules(rules, cls) {
+    var C = ((rules.abilities.classifications || {})[cls]) || null;
+    if (!C || (C.phys === 1 && C.durability === 1 && C.status === 1 && C.temp === 1)) return rules;
+    var u = Object.assign({}, rules.abilities.upgrade);
+    u.uniquePercentPerStep = u.uniquePercentPerStep != null ? u.uniquePercentPerStep : u.physPercentPerStep;
+    u.physPercentPerStep *= C.phys;
+    u.durabilityPercentPerStep = (u.durabilityPercentPerStep != null ? u.durabilityPercentPerStep : u.uniquePercentPerStep) * C.durability;
+    u.statusPercentPerStep *= C.status;
+    if (u.attrStatusPercentPerStep != null) u.attrStatusPercentPerStep *= C.status;
+    u.heatPerStep *= C.temp; u.coldPerStep *= C.temp;
+    u.classification = cls;
+    return Object.assign({}, rules, { abilities: Object.assign({}, rules.abilities, { upgrade: u }) });
+  }
+  /** Правила прокачки конкретной способности: олицетворение (шаг 1000 AP) и классификация (у олицетворения — своя, если задана). */
+  function abilityRules(rules, a, attrCls) {
+    var pers = a && a.persona === true && !a.parentId;
+    return classRules(pers ? personaRules(rules) : rules, (pers && a.classification) || attrCls || 'universal');
+  }
   /** Олицетворение: AP для прокачки = полные тысячи общего AP, набранные после получения. */
   function personaPool(totalAp, gotAt, rules) {
     var pu = rules.abilities.personaUpgrade || rules.abilities.upgrade, d = (num(totalAp, 0) || 0) - (num(gotAt, 0) || 0);
@@ -823,8 +845,8 @@
     else s = '{~ ' + it.scopeWord + f + (same ? '' : ' → ' + t) + it.rest + '}';
     return text.slice(0, it.start) + s + text.slice(it.end);
   }
-  function abilityStats(list, user, power, ap, rules) {
-    var baseRules = rules, persRules = personaRules(rules);
+  function abilityStats(list, user, power, ap, rules, attrCls) {
+    var rootRules = rules;
     var defs = rules.abilities.stats, items = (list || []).filter(function (a) { return a && a.id; });
     var byId = {}, done = {}, busy = {};
     items.forEach(function (a) { byId[a.id] = a; });
@@ -833,7 +855,7 @@
       if (done[a.id]) return done[a.id];
       if (busy[a.id]) return null;               // цикл родителей: считаем как основную
       busy[a.id] = true;
-      var persona = a.persona === true && !a.parentId, rules = persona ? persRules : baseRules;
+      var persona = a.persona === true && !a.parentId, rules = abilityRules(rootRules, a, attrCls);
       var parent = a.parentId && a.parentId !== a.id && byId[a.parentId] ? build(byId[a.parentId]) : null;
       var lines = [], U = rules.abilities.upgrade;
       a = migrateAlloc(a, rules);   // старые данные: вложенные AP → «было → стало» в тексте
@@ -948,9 +970,9 @@
     return Math.max(0, 1 - Math.floor((ap || 0) / st.apStep) * st.apReductionPercent / 100);
   }
 
-  /** Трата после снижения от AP. ap — ОБЩЕЕ число AP персонажа. Изначально >=10% → не ниже 5%; <=5% → не ниже 0.5%. */
+  /** Трата после снижения от AP. ap — ОБЩЕЕ число AP персонажа. Изначально больше 5% → не ниже 5%; 5% и меньше → не ниже 0,5%. */
   function reduceCost(orig, ap, rules) {
-    var f = rules.stamina.costFloor, floor = orig >= f.highFrom ? f.high : orig <= f.high ? f.low : f.high;
+    var f = rules.stamina.costFloor, floor = orig > (f.above != null ? f.above : f.high) ? f.high : f.low;
     floor = Math.min(floor, orig);
     return Math.max(floor, orig * apReduction(ap, rules));
   }
@@ -992,6 +1014,18 @@
       formulaEntry: 'вход ' + red(eB, entry) + (hasUp ? ', поддержание ' + red(uB, up) + ' каждые ' + n(every, 2) + ' ' + u : ''),
       formula0: hasUp ? '(' + n(start, 1) + ' − ' + n(entry, 2) + ') ÷ ' + n(up, 2) + ' = ' + n0 + ' раз × ' + n(every, 2) + ' = ' + n(n0 * every, 2) + ' ' + u + ' (до 0%)' : '',
       formulaC: hasUp ? '(' + n(start, 1) + ' − ' + n(entry, 2) + ' − ' + st.critical + ') ÷ ' + n(up, 2) + ' = ' + nC + ' раз × ' + n(every, 2) + ' = ' + n(nC * every, 2) + ' ' + u + ' (до ' + st.critical + '%)' : '' };
+  }
+  /**
+   * Сравнение умений: статус (не бафф/дебафф) полностью подавлен, если у цели AP/SP больше в ×(5 − (резист − 1)) раз (включительно).
+   * Иначе резист делит силу (температуру) и умножает число постов.
+   */
+  function statusSuppress(o, rules) {
+    var S = (rules.statusCaps && rules.statusCaps.suppress) || { dominance: 5, minPostsLethal: 2 };
+    var a = num(o.attacker, 0) || 0, t = num(o.target, 0) || 0, r = Math.max(1, num(o.resist, 1) || 1), posts = Math.max(0, num(o.posts, 0) || 0), temp = num(o.temp, 0) || 0;
+    var need = Math.max(1, S.dominance - (r - 1)), ratio = a > 0 ? t / a : (t > 0 ? Infinity : 1), blocked = ratio >= need - 1e-9;
+    return { need: need, ratio: ratio, blocked: blocked, resist: r, posts: posts * r, temp: temp / r,
+      formula: n(t, 0) + ' ÷ ' + n(a, 0) + ' = ×' + (isFinite(ratio) ? n(ratio, 2) : '∞') + (blocked ? ' ≥ ' : ' < ') + 'нужно ×' + n(need, 2) + ' (×' + S.dominance + (r > 1 ? ' − (' + n(r, 2) + ' − 1)' : '') + ')' +
+        (blocked ? ' → статус полностью подавлен' : (posts ? '; посты: ' + n(posts, 0) + ' × ' + n(r, 2) + ' = ' + n(posts * r, 1) : '') + (temp ? '; температура: ' + n(temp, 0) + ' ÷ ' + n(r, 2) + ' = ' + n(temp / r, 1) + ' °C' : '')) };
   }
   function staminaRecovery(current, max, rules) {
     var st = rules.stamina, miss = Math.max(0, max - current);
@@ -1038,7 +1072,7 @@
     pressure: pressure, waterRun: waterRun, reactionCheck: reactionCheck, structureCast: structureCast,
     attributeEndurance: attributeEndurance, staminaEndurance: staminaEndurance, castTime: castTime, staminaRecovery: staminaRecovery, woundsAgainst: woundsAgainst,
     erosion: erosion, martialProgress: martialProgress, apProgress: apProgress,
-    parseAbilityText: parseAbilityText, scanUpgradable: scanUpgradable, rewriteUpgradable: rewriteUpgradable, migrateAlloc: migrateAlloc, upgradeCost: upgradeCost, TAG_RE: TAG_RE, statusCap: statusCap, counterLabels: counterLabels, isUnique: isUnique, UNIQUE_KEYS: UNIQUE_KEYS, personaRules: personaRules, personaPool: personaPool, methodCheck: methodCheck, distCost: distCost, rollCost: rollCost, upgradeGain: upgradeGain, upgradeText: upgradeText, ALLOC_ORDER: ALLOC_ORDER, kmhToMs: kmhToMs, msToKmh: msToKmh, PHYS: PHYS, ALL: ALL
+    parseAbilityText: parseAbilityText, scanUpgradable: scanUpgradable, rewriteUpgradable: rewriteUpgradable, migrateAlloc: migrateAlloc, upgradeCost: upgradeCost, TAG_RE: TAG_RE, statusCap: statusCap, counterLabels: counterLabels, isUnique: isUnique, UNIQUE_KEYS: UNIQUE_KEYS, personaRules: personaRules, personaPool: personaPool, methodCheck: methodCheck, reduceCost: reduceCost, classRules: classRules, abilityRules: abilityRules, statusSuppress: statusSuppress, distCost: distCost, rollCost: rollCost, upgradeGain: upgradeGain, upgradeText: upgradeText, ALLOC_ORDER: ALLOC_ORDER, kmhToMs: kmhToMs, msToKmh: msToKmh, PHYS: PHYS, ALL: ALL
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RPEngine = api;

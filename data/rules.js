@@ -81,10 +81,12 @@
   "profileRef": { "punch": 1000, "lift": 200, "speed": 20, "reaction": 200 },
 
   "statusCaps": {
-    "durability": { "label": "Прочность",              "buff": 4, "extBuff": 1.5, "buffTotal": 6, "debuff": 4, "debuffTotal": 4.5 },
-    "attrPower":  { "label": "Сила атрибута",          "buff": 3, "buffTotal": 3.5, "debuff": 3, "debuffTotal": 3.5 },
-    "artPower":   { "label": "Сила боевого искусства", "buff": 2, "buffTotal": 2.5, "debuff": 2, "debuffTotal": 2.5 },
-    "temperature": { "min": -250, "max": 5000 }
+    "durability": { "label": "Прочность",              "buff": 3, "buffTotal": 4, "debuff": 3, "debuffTotal": 4.5 },
+    "attrPower":  { "label": "Сила атрибута",          "buff": 3, "buffTotal": 3.5, "debuff": 4, "debuffTotal": 4 },
+    "artPower":   { "label": "Сила боевого искусства", "buff": 3, "buffTotal": 3.5, "debuff": 4, "debuffTotal": 4 },
+    "resist":     { "label": "Сопротивления",          "buff": 3, "buffTotal": 4, "debuffTotal": 4.5 },
+    "temperature": { "min": -273, "max": 15000 },
+    "suppress": { "dominance": 5, "minPostsLethal": 2 }
   },
 
   "scopes": {
@@ -158,7 +160,7 @@
     "restPerHour": 6.25,
     "apStep": 100,
     "apReductionPercent": 5,
-    "costFloor": { "highFrom": 10, "high": 5, "low": 0.5 }
+    "costFloor": { "above": 5, "high": 5, "low": 0.5 }
   },
 
   "reaction": {
@@ -187,9 +189,9 @@
       { "id": "master", "label": "Мастер",   "sp": 2500 }
     ],
     "spSources": [
-      { "label": "Тренировочный бой", "sp": 25,  "cooldown": "раз в сутки" },
-      { "label": "Серьёзный бой",     "sp": 70,  "cooldown": "раз в 6 часов", "upTo": true },
-      { "label": "Смертельный бой",   "sp": 200, "cooldown": "раз в сутки",   "upTo": true }
+      { "label": "Тренировка /train-sp", "sp": 10, "cooldown": "КД 5 ч" },
+      { "label": "Бой",                  "from": 50, "sp": 100, "cooldown": "без КД" },
+      { "label": "Тренировочный бой",    "sp": 40, "cooldown": "КД 12 ч" }
     ],
     "spModifiers": [
       { "label": "В союзе", "value": "÷1.5" },
@@ -202,9 +204,10 @@
     "upgradeStep": 100,
     "personification": 1000,
     "sources": [
-      { "label": "/social-rp", "ap": 10, "cooldown": "за 12 ч" },
-      { "label": "/train",     "ap": 10, "cooldown": "за 5 ч" },
-      { "label": "Бои",        "ap": 80, "upTo": true }
+      { "label": "Тренировка /train-ap", "ap": 10, "cooldown": "КД 5 ч" },
+      { "label": "Бой",                  "from": 30, "ap": 80, "cooldown": "без КД" },
+      { "label": "Тренировочный бой",    "ap": 25, "cooldown": "КД 12 ч" },
+      { "label": "Социальное РП /social-rp", "ap": 10, "cooldown": "КД 12 ч" }
     ]
   },
 
@@ -214,6 +217,16 @@
     "upgrade": { "stepAp": 100, "physPercentPerStep": 30, "durabilityPercentPerStep": 20, "staminaPercentPerStep": 10, "statusPercentPerStep": 15, "attrStatusPercentPerStep": 10, "distancePercentPerStep": 15, "heatPerStep": 80, "coldPerStep": 5 },
     "personaUpgrade": { "stepAp": 1000, "distanceStepsPerStep": 5, "physPercentPerStep": 150, "durabilityPercentPerStep": 100, "staminaPercentPerStep": 0, "statusPercentPerStep": 75, "attrStatusPercentPerStep": 50, "distancePercentPerStep": 75, "heatPerStep": 400, "coldPerStep": 25 },
     "personaUnlockAp": 1000,
+    "classifications": {
+      "universal": { "label": "Универсальный", "short": "все ×1", "phys": 1, "durability": 1, "status": 1, "temp": 1,
+                     "desc": "Средний во всём: все множители прокачки ×1." },
+      "influence": { "label": "Влияющий", "short": "эффекты ×1,5, статы ×0,5", "phys": 0.5, "durability": 0.5, "status": 1.5, "temp": 1.5,
+                     "desc": "Бафы, дебаффы и статусы на других качаются в ×1,5 лучше; свои физ. характеристики и эффекты на себя — в ×2 хуже." },
+      "rescue":    { "label": "Спасающий", "short": "выживание ×1,5, на других ×0,4", "phys": 1, "durability": 1.5, "status": 0.4, "temp": 0.4,
+                     "desc": "Сопротивления и всё для собственной выживаемости ×1,5; каждая пятая сотня может ускорить регенерацию на 2 поста. Статы ×1, способности на других — в ×2,5 хуже." },
+      "self":      { "label": "Самостоятельный", "short": "тело ×1,5, на других ×0,4", "phys": 1.5, "durability": 1.5, "status": 0.4, "temp": 0.4,
+                     "desc": "Усиление своего тела ×1,5; сопротивления и регенерация ×1; способности на других — в ×2,5 хуже." }
+    },
     "distance": { "farOverM": 20, "far": 15, "midFromM": 5, "mid": 10, "near": 5 },
     "roll": { "smallCaps": { "3": 2, "4": 2, "5": 3, "6": 3 }, "smallMaxGain": 1, "d100MaxGainPct": 20, "d100Max": 70,
               "d100Cost": [ { "upTo": 20, "ap": 100 }, { "upTo": 30, "ap": 150 }, { "upTo": 50, "ap": 200 }, { "upTo": 100, "ap": 250 } ] },

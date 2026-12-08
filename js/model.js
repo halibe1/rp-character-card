@@ -10,7 +10,7 @@
   function blankCharacter() {
     return {
       id: '', name: '', gift: '',
-      attribute: { name: '', description: '', entryCost: null, upkeepCost: null, upkeepIntervalMin: null },
+      attribute: { name: '', description: '', classification: 'universal', entryCost: null, upkeepCost: null, upkeepIntervalMin: null },
       art: null,
       stats: { punch: 1000, lift: 200, speed: 10, reaction: 250, stamina: 100 },
       weightKg: 70, awakenings: 0, ap: 0, sp: 0,
@@ -22,6 +22,7 @@
     var b = blankCharacter();
     c = Object.assign(b, c || {});
     c.attribute = Object.assign(blankCharacter().attribute, c.attribute || {});
+    if (!(RULES.abilities.classifications || {})[c.attribute.classification]) c.attribute.classification = 'universal';
     c.stats = Object.assign(blankCharacter().stats, c.stats || {});
     ['styles', 'traits', 'buffs'].forEach(function (k) { if (!Array.isArray(c[k])) c[k] = []; });
     if (RULES.maxTraits) c.traits = c.traits.slice(0, RULES.maxTraits);
@@ -45,7 +46,7 @@
   function normAbility(a) {
     if (a && a.alloc && E.migrateAlloc) a = E.migrateAlloc(a, a.persona === true && !a.parentId ? E.personaRules(RULES) : RULES);
     return { id: String(a.id || makeBuffId()), name: String(a.name || ''), description: String(a.description || ''), upkeepNote: String(a.upkeepNote || ''),
-      parentId: String(a.parentId || ''), fixedCost: a.fixedCost === true, persona: a.persona === true, personaAp: a.personaAp === undefined || a.personaAp === '' ? RULES.abilities.personaUnlockAp || 1000 : a.personaAp, subCount: a.subCount === undefined || a.subCount === '' ? 0 : a.subCount, alloc: normAlloc(a.alloc), pros: normList(a.pros), cons: normList(a.cons), ap: a.ap === undefined || a.ap === '' ? 0 : a.ap,
+      parentId: String(a.parentId || ''), fixedCost: a.fixedCost === true, persona: a.persona === true, classification: String(a.classification || ''), personaAp: a.personaAp === undefined || a.personaAp === '' ? RULES.abilities.personaUnlockAp || 1000 : a.personaAp, subCount: a.subCount === undefined || a.subCount === '' ? 0 : a.subCount, alloc: normAlloc(a.alloc), pros: normList(a.pros), cons: normList(a.cons), ap: a.ap === undefined || a.ap === '' ? 0 : a.ap,
       entryCost: a.entryCost === undefined ? null : a.entryCost, upkeepCost: a.upkeepCost === undefined ? null : a.upkeepCost,
       images: (Array.isArray(a.images) ? a.images : []).filter(function (u) { return typeof u === 'string' && /^(data:image\/|https:\/\/)/.test(u); }).slice(0, RULES.abilities.maxImages || 6) };
   }  var ALLOC_KEYS = E.ALLOC_ORDER.slice();
@@ -90,7 +91,7 @@
     c.abilities = (c.abilities || []).filter(function (a) { return String(a.name || '').trim(); }).slice(0, RULES.abilities.max).map(function (a) {
       ids[String(a.id || '')] = true;
       return { id: String(a.id || makeBuffId()), name: String(a.name).trim(), description: String(a.description || '').trim(), upkeepNote: String(a.upkeepNote || '').trim(), parentId: String(a.parentId || ''),
-        fixedCost: a.fixedCost === true, persona: a.persona === true, personaAp: Math.max(0, n(a.personaAp) || 0), subCount: Math.max(0, Math.floor(n(a.subCount) || 0)), alloc: cleanAlloc(a), pros: normList(a.pros).map(function (s) { return s.trim(); }).filter(Boolean), cons: normList(a.cons).map(function (s) { return s.trim(); }).filter(Boolean), ap: Math.max(0, n(a.ap) || 0), entryCost: n(a.entryCost), upkeepCost: n(a.upkeepCost),
+        fixedCost: a.fixedCost === true, persona: a.persona === true, classification: a.persona === true && (RULES.abilities.classifications || {})[a.classification] ? a.classification : '', personaAp: Math.max(0, n(a.personaAp) || 0), subCount: Math.max(0, Math.floor(n(a.subCount) || 0)), alloc: cleanAlloc(a), pros: normList(a.pros).map(function (s) { return s.trim(); }).filter(Boolean), cons: normList(a.cons).map(function (s) { return s.trim(); }).filter(Boolean), ap: Math.max(0, n(a.ap) || 0), entryCost: n(a.entryCost), upkeepCost: n(a.upkeepCost),
         images: (Array.isArray(a.images) ? a.images : []).filter(function (u) { return typeof u === 'string' && /^(data:image\/|https:\/\/)/.test(u); }).slice(0, RULES.abilities.maxImages || 6) };
     });    c.abilities.forEach(function (a) { if (!ids[a.parentId] || a.parentId === a.id) a.parentId = ''; });
     onePersona(c.abilities);

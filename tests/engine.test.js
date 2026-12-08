@@ -597,9 +597,9 @@ test('сила атрибута влияет на температуру: баф
   const dn = mk({ stat: 'attrPower', percent: 50, type: 'debuff', mode: 'passive', layer: 'internal' });
   near(dn[0].value, 500 / 1.5, 1e-6); near(dn[1].value, -40, 1e-6);
 });
-test('температура с силой атрибута всё равно не выше 5000 °C', () => {
-  const c = kenos([{ stat: 'attrPower', percent: 200, mode: 'passive', layer: 'internal', source: 'attribute' }]); c.abilities = [{ id: 'a', name: 'A', description: '2000 °C', ap: 0 }];
-  const t0 = run(c, 'passive').derived.abilities[0].temps[0]; near(t0.value, 5000); assert.ok(t0.capped);
+test('температура с силой атрибута всё равно не выше 15 000 °C (8000 × 3 → 15 000)', () => {
+  const c = kenos([{ stat: 'attrPower', percent: 200, mode: 'passive', layer: 'internal', source: 'attribute' }]); c.abilities = [{ id: 'a', name: 'A', description: '8000 °C', ap: 0 }];
+  const t0 = run(c, 'passive').derived.abilities[0].temps[0]; near(t0.value, 15000); assert.ok(t0.capped);
 });
 section('Постепенные бафы (за пост боя)');
 const practice = () => kenos([{ stat: 'attrPower', percent: 20, max: 120, mode: 'gradual', layer: 'internal', source: 'attribute', label: 'Практика' }]);
@@ -618,17 +618,17 @@ test('постепенный бафф стата: сила удара +10% за 
   near(run(kenos([{ stat: 'punch', percent: 10, max: 30, mode: 'gradual', layer: 'internal', source: 'trait' }]), 'active', { posts: 5 }).stats.punch.value, 1300);
 });
 section('Лимиты системы статусов');
-test('прочность: множитель прочности внутренними бафами не дальше ×4 (3000 × 5 → 12 000)', () => {
+test('прочность: множитель прочности внутренними бафами не дальше ×3 (3000 × 5 → 9000)', () => {
   const r = run(kenos([{ stat: 'durability', percent: 100, mode: 'passive', layer: 'internal', source: 'attribute' }, { stat: 'durability', percent: 150, mode: 'passive', layer: 'internal', source: 'trait' }]), 'passive').derived.durability;
-  near(r.value, 12000); assert.ok(r.capped); near(r.capped.before, 15000);
+  near(r.value, 9000); assert.ok(r.capped); near(r.capped.before, 15000);
 });
-test('прочность: лимит считается от удара с бафами × 3 (удар ×2 → база 6000, ×5 → 24 000)', () => {
+test('прочность: лимит считается от удара с бафами × 3 (удар ×2 → база 6000, ×5 → ×3 = 18 000)', () => {
   const r = run(kenos([{ stat: 'punch', percent: 100, mode: 'passive', layer: 'internal', source: 'trait' }, { stat: 'durability', percent: 400, mode: 'passive', layer: 'internal', source: 'attribute' }]), 'passive').derived.durability;
-  near(r.base, 6000); near(r.value, 24000);
+  near(r.base, 6000); near(r.value, 18000);
 });
-test('прочность: внешний бафф сверху ещё не больше ×1,5 (12 000 → 18 000)', () => {
+test('прочность: с внешним бафом всего не больше ×4 (3000 × 4 = 12 000)', () => {
   const r = run(kenos([{ stat: 'durability', percent: 400, mode: 'passive', layer: 'internal', source: 'attribute' }, { stat: 'durability', percent: 200, mode: 'passive', layer: 'external', source: 'external' }]), 'passive').derived.durability;
-  near(r.value, 18000);
+  near(r.value, 12000);
 });
 test('прочность: в пределах лимита ничего не меняется (+100% → 6000)', () => {
   const r = run(kenos([{ stat: 'durability', percent: 100, mode: 'passive', layer: 'internal' }]), 'passive').derived.durability;
@@ -644,23 +644,23 @@ test('сила атрибута: внутренние не дальше ×3, с 
   const m2 = run(kenos([{ stat: 'attrPower', percent: 400, mode: 'passive', layer: 'internal', source: 'attribute' }, { stat: 'attrPower', percent: 100, mode: 'passive', layer: 'external' }]), 'passive').derived.mods.attrPower;
   near(m2.value, 350);
 });
-test('сила атрибута: дебафф не глубже ÷3,5 всего', () => {
+test('сила атрибута: дебафф не глубже ÷4 (100% → 25%)', () => {
   const m = run(kenos([{ stat: 'attrPower', percent: 500, type: 'debuff', mode: 'passive', layer: 'internal' }, { stat: 'attrPower', percent: 500, type: 'debuff', mode: 'passive', layer: 'external' }]), 'passive').derived.mods.attrPower;
-  near(m.value, 100 / 3.5, 1e-6);
+  near(m.value, 25, 1e-6);
 });
-test('сила боевого искусства: не дальше ×2, с внешним ×2,5', () => {
+test('сила боевого искусства — как у атрибута: не дальше ×3, с внешним ×3,5', () => {
   const m = run(kenos([{ stat: 'artPower', percent: 300, mode: 'passive', layer: 'internal', source: 'style' }, { stat: 'artPower', percent: 300, mode: 'passive', layer: 'external' }]), 'passive').derived.mods.artPower;
-  near(m.value, 250);
+  near(m.value, 350);
 });
 test('лимит силы атрибута действует и на её усиление способностей: +400% силы → метка {сила 100%} даёт ×4, а не ×6', () => {
   const c = kenos([{ stat: 'attrPower', percent: 400, mode: 'passive', layer: 'internal', source: 'attribute' }]);
   c.abilities = [{ id: 'a', name: 'A', description: '{сила 100%}', ap: 0, alloc: {} }];
   near(run(c, 'passive').derived.abilities[0].lines[0].effFactor, 4, 1e-9);
 });
-test('температура: не выше 5000 °C и не ниже −250 °C', () => {
-  const c = clone(KENOS); c.abilities = [{ id: 'a', name: 'A', description: 'Пламя 4800 °C и холод -220 °C', ap: 2000, alloc: { heat: 1000, cold: 1000 } }];
+test('температура: не выше 15 000 °C и не ниже −273 °C', () => {
+  const c = clone(KENOS); c.abilities = [{ id: 'a', name: 'A', description: 'Пламя 14800 °C и холод -270 °C', ap: 2000, alloc: { heat: 1000, cold: 1000 } }];
   const t = run(c, 'base').derived.abilities[0].temps;
-  near(t.find(x => x.key === 'heat').value, 5000); near(t.find(x => x.key === 'cold').value, -250);
+  near(t.find(x => x.key === 'heat').value, 15000); near(t.find(x => x.key === 'cold').value, -273);
   assert.ok(t[0].capped && t[1].capped);
 });
 section('Одарённость');
@@ -743,6 +743,24 @@ test('выносливость: AP снижают траты, фиксирова
   const a = E.staminaEndurance({ entry: 20, upkeep: 5, every: 3, unit: 'min', start: 100, ap: 1000 }, RULES);
   const f = E.staminaEndurance({ entry: 20, upkeep: 5, every: 3, unit: 'min', start: 100, ap: 1000, fixed: true }, RULES);
   assert.ok(a.entry < 20 && a.timeTo0 > f.timeTo0); near(f.entry, 20); assert.strictEqual(f.timeTo0, 48);
+});
+section('Механики атрибутов (обновление)');
+test('снижение трат: 35% при 200 AP = 31,5%, при 2000 AP = 5%; 3% → не ниже 0,5%', () => {
+  near(E.reduceCost(35, 200, RULES), 31.5, 1e-9); near(E.reduceCost(35, 2000, RULES), 5); near(E.reduceCost(3, 5000, RULES), 0.5);
+});
+test('классификация «Влияющий»: дебафф +22,5% за 100 AP (15 × 1,5), стат +15% (30 ÷ 2); счётчик не меняется', () => {
+  const R2 = E.classRules(RULES, 'influence');
+  near(E.upgradeGain('status', 100, R2), 22.5); near(E.upgradeGain('punch', 100, R2), 15); near(E.upgradeGain('unique', 100, R2), 30);
+});
+test('классификация берётся из атрибута; у олицетворения может быть своя', () => {
+  const c = clone(KENOS); c.ap = 3000; c.attribute = Object.assign({}, c.attribute, { classification: 'self' });
+  c.abilities = [{ id: 'a', name: 'A', description: '{сила 50% → 95%}', ap: 100 }, { id: 'o', name: 'O', persona: true, classification: 'influence', personaAp: 1000, description: '{сила 100% → 175%}' }];
+  const ab = run(c, 'base').derived.abilities, o = ab.find(x => x.id === 'o'), a = ab.find(x => x.id === 'a');
+  near(a.allocTotal, 100, 1e-9); near(o.allocTotal, 1000, 1e-9);
+});
+test('сравнение умений: 4000 против 8000 с резистом ×4 — подавлено; 7000 — 8 постов; без резиста — 2 поста', () => {
+  const r1 = E.statusSuppress({ attacker: 4000, target: 8000, resist: 4, posts: 2 }, RULES), r2 = E.statusSuppress({ attacker: 4000, target: 7000, resist: 4, posts: 2 }, RULES), r3 = E.statusSuppress({ attacker: 4000, target: 8000, resist: 1, posts: 2 }, RULES);
+  assert.ok(r1.blocked); assert.ok(!r2.blocked); near(r2.posts, 8); assert.ok(!r3.blocked); near(r3.posts, 2);
 });
 console.log('\n' + (failed ? '✗ ПРОВАЛЕНО: ' + failed + ', ' : '') + 'пройдено: ' + passed + ' из ' + (passed + failed));
 process.exit(failed ? 1 : 0);
