@@ -238,6 +238,15 @@
       if (!k || pf[k] === 1 || rules.modifiers[b.stat]) return b;
       return Object.assign({}, b, { baseMagnitude: b.magnitude, powerFactor: pf[k], magnitude: b.magnitude * pf[k] });
     });
+    /* классификация атрибута: бафы от атрибута на самого персонажа — отдельный множитель к их проценту
+       (не через силу атрибута). Физ. статы — по phys, прочность — по durability; стамина, сила атрибута / БИ не меняются, дебаффы тоже. */
+    var CLS = ((rules.abilities.classifications || {})[(ch.attribute && ch.attribute.classification) || 'universal']) || null;
+    if (CLS) buffs = buffs.map(function (b) {
+      if (b.source !== 'attribute' || b.type !== 'buff') return b;
+      var cf = b.stat === 'durability' ? CLS.durability : (b.stat === 'all' || PHYS.indexOf(b.stat) !== -1) ? CLS.phys : 1;
+      if (cf === 1) return b;
+      return Object.assign({}, b, { preClassMagnitude: b.magnitude, classFactor: cf, classLabel: CLS.label, magnitude: b.magnitude * cf });
+    });
     var wd = woundDivisors(opts.wounds, rules);
     /* одарённость: меняет саму базу (до бафов) */
     var gift = (rules.gifts || {})[ch.gift || ''] || { label: '', effects: {} }, GE = gift.effects || {};

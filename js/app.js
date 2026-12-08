@@ -34,7 +34,7 @@
     cn.steps.forEach(function (s) {
       var names = s.groups.map(function (g) {
         var src = RULES.buffSources[g.source || ''];
-        return (g.source ? esc(src.label) + ' ×' + fmt(g.factor, 2) + ': ' : '') + g.items.map(function (b) { return esc(b.label || STAT_LABEL[b.stat] || '') + ' ' + (b.powerFactor ? fmt(b.baseMagnitude, 1) + '% × ' + fmt(b.powerFactor, 2) + ' (' + (b.source === 'style' ? 'сила БИ' : 'сила атрибута') + ') = ' : '') + fmt(b.magnitude, 1) + '%'; }).join(', ');
+        return (g.source ? esc(src.label) + ' ×' + fmt(g.factor, 2) + ': ' : '') + g.items.map(function (b) { return esc(b.label || STAT_LABEL[b.stat] || '') + ' ' + (b.powerFactor || b.classFactor ? fmt(b.baseMagnitude != null ? b.baseMagnitude : b.preClassMagnitude, 1) + '%' + (b.powerFactor ? ' × ' + fmt(b.powerFactor, 2) + ' (' + (b.source === 'style' ? 'сила БИ' : 'сила атрибута') + ')' : '') + (b.classFactor ? ' × ' + fmt(b.classFactor, 2) + ' (' + esc(b.classLabel.toLowerCase()) + ')' : '') + ' = ' : '') + fmt(b.magnitude, 1) + '%'; }).join(', ');
       }).join('; ');
       h += '<div class="cr' + (s.factor === 1 ? ' nil' : '') + (s.layer === 'external' ? ' ext' : '') + '"><span>→ ' + esc(cap(s.label)) + '</span><b>' + s.op + ' ' + fmt(s.factor, 3) + '</b>' +
         '<i>' + (s.factor === 1 ? '—' : fmt(s.after, dec) + u) + '</i>' + (names ? '<em>' + names + '</em>' : '') + '</div>';
@@ -710,7 +710,7 @@
         'Посты считаются по постам цели.'
       ]) + rNote('<b>Пример.</b> Смертельный яд на 2 поста, у тебя 4000 AP. Цель с 8000 AP и резистом ×4 — подавлен. С 7000 AP — умрёт за ' + c('2 × 4 = 8') + ' постов. Без резиста — за 2.')) +
       rCard('classes', 'power', 'Классификации атрибута', 'определяет анкетолог по основной способности', rKv(Object.keys(r.abilities.classifications).map(function (k) { var C = r.abilities.classifications[k]; return [esc(C.label), c(esc(C.short)), esc(C.desc)]; })) +
-        rNote('Классификация распространяется на приёмы. Олицетворение может выбрать свою. Прокачка стамины не меняется.'), true) +
+        rNote('Классификация распространяется на приёмы. Олицетворение может выбрать свою. Прокачка стамины не меняется.') + rNote('<b>Бафы от атрибута на себя</b> (сектор «Атрибут» в «Бафах и дебаффах») тоже умножаются: статы — по столбцу «тело», прочность — по «выживанию». Влияющий +50% → +25%, Самостоятельный +50% → +75%. Это отдельный множитель, не сила атрибута; дебаффы, стамина и сила атрибута не меняются.'), true) +
       rCard('power', 'power', 'Сила атрибута и боевого искусства', 'база обеих — 100%', rList([
         '<b>Сила атрибута</b> усиливает бафы и дебаффы атрибута: ' + c('+100%') + ' при силе ×3 становится ' + c('+300%') + ', при дебаффе силы ×1,5 — ' + c('66,7%') + '.',
         'Она же растит числа способностей: радиус, дальность, массу, скорость и температуру — каждое по своему аспекту.',
@@ -946,6 +946,8 @@ function allocEditor(a, base, i) {
       var ps = line('passive'), as = line('active'), mw = [];
       // лимиты пассивок здесь не проверяем: в бафы вписываются уже прокачанные (максимальные) значения
       var mwHtml = mw.length ? '<div class="meth-warn"><b>⚠ Методичка, пассивки атрибута:</b> ' + mw.join('; ') + '.</div>' : '';
+      var CLx = sector === 'attribute' ? (RULES.abilities.classifications || {})[(d.attribute || {}).classification] : null;
+      if (CLx && (CLx.phys !== 1 || CLx.durability !== 1)) mwHtml += '<div class="cls-note">Классификация <b>«' + esc(CLx.label) + '»</b>: бафы атрибута на себя — статы <b>×' + fmt(CLx.phys, 2) + '</b>, прочность <b>×' + fmt(CLx.durability, 2) + '</b> (дебаффы, стамина и сила атрибута не меняются). Вписывай проценты как в анкете — сайт пересчитает сам.</div>';
       var gs = list.filter(function (x) { var p = parseFloat(x.b.percent); return x.b.mode === 'gradual' && x.b.enabled !== false && p; }).map(function (x) { var lbl = (STAT_OPTS.filter(function (o) { return o[0] === x.b.stat; })[0] || [x.b.stat, x.b.stat])[1]; return esc(lbl) + ' <b>' + (x.b.type === 'debuff' ? '−' : '+') + fmt(parseFloat(x.b.percent), 1) + '%</b>/пост' + (parseFloat(x.b.max) > 0 ? ' до ' + fmt(parseFloat(x.b.max), 1) + '%' : ''); }).join(', ');
       if (!ps && !as && !gs) return mwHtml;
       return mwHtml + '<div class="bsec-sum">' + (ps ? '<span><i>всегда</i> ' + ps + '</span>' : '') + (as ? '<span><i>в бою +</i> ' + as + '</span>' : '') + (gs ? '<span><i>постепенно</i> ' + gs + '</span>' : '') + '</div>';

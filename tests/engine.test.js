@@ -762,5 +762,11 @@ test('сравнение умений: 4000 против 8000 с резисто�
   const r1 = E.statusSuppress({ attacker: 4000, target: 8000, resist: 4, posts: 2 }, RULES), r2 = E.statusSuppress({ attacker: 4000, target: 7000, resist: 4, posts: 2 }, RULES), r3 = E.statusSuppress({ attacker: 4000, target: 8000, resist: 1, posts: 2 }, RULES);
   assert.ok(r1.blocked); assert.ok(!r2.blocked); near(r2.posts, 8); assert.ok(!r3.blocked); near(r3.posts, 2);
 });
+test('классификация меняет бафы от атрибута на себя: Влияющий +50% скорости → +25%, Самостоятельный → +75%; дебаффы и чужие бафы — нет', () => {
+  const mk = (cls) => { const c = kenos([{ stat: 'speed', percent: 50, mode: 'passive', layer: 'internal', source: 'attribute' }, { stat: 'punch', percent: 50, mode: 'passive', layer: 'internal', source: 'trait' }, { stat: 'lift', percent: 50, type: 'debuff', mode: 'passive', layer: 'internal', source: 'attribute' }]); c.attribute = Object.assign({}, c.attribute, { classification: cls }); return run(c, 'passive').stats; };
+  const inf = mk('influence'), self = mk('self'), uni = mk('universal');
+  near(inf.speed.value, 12.5); near(self.speed.value, 17.5); near(uni.speed.value, 15);
+  near(inf.punch.value, 1500); near(self.punch.value, 1500); near(inf.lift.value, 200 / 1.5, 1e-6); near(self.lift.value, 200 / 1.5, 1e-6);
+});
 console.log('\n' + (failed ? '✗ ПРОВАЛЕНО: ' + failed + ', ' : '') + 'пройдено: ' + passed + ' из ' + (passed + failed));
 process.exit(failed ? 1 : 0);
