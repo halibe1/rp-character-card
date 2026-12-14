@@ -1270,3 +1270,53 @@ body.is-capturing { cursor: progress; }
 
 .cls-note { margin: 6px 0 8px; padding: 7px 10px; border-radius: 10px; font-size: 12px; color: var(--text-2); background: rgba(124, 58, 237, .12); border-left: 3px solid var(--a2); }
 .cls-note b { color: var(--a4); }
+
+/* ---------- отзыв (js/feedback.js) ---------- */
+.dock .dock-fb { border-style: dashed; }
+.fb-box { width: min(560px, 100%); }
+.fb-title { flex: 1; margin: 0; font-size: 14px; letter-spacing: .06em; display: flex; align-items: center; gap: 10px; }
+.fb-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: var(--a4); background: rgba(124, 58, 237, .3); border: 1px solid var(--line-strong); box-shadow: var(--glow); }
+.fb-body { display: grid; gap: 14px; }
+.modal-body .fb-lead { margin: 0; font-size: 13px; }
+.fb-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.fb-kind {
+  position: relative; display: grid; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface-1); transition: border-color .2s, box-shadow .2s, background .2s;
+}
+.fb-kind input { position: absolute; opacity: 0; pointer-events: none; }
+.fb-kind-ico { color: var(--a3); font-size: 15px; line-height: 1; }
+.fb-kind b { font-family: var(--f-num); font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text); }
+.fb-kind small { font-size: 10.5px; line-height: 1.35; color: var(--text-3); }
+.fb-kind:hover { border-color: var(--line-strong); }
+.fb-kind:has(input:checked) { border-color: var(--a2); background: linear-gradient(150deg, rgba(124, 58, 237, .38), rgba(11, 6, 20, .4)); box-shadow: var(--glow); }
+.fb-kind:has(input:checked) b { color: #fff; }
+.fb-kind:has(input:focus-visible) { outline: 2px solid var(--a3); outline-offset: 2px; }
+.fb-field { position: relative; margin: 0; }
+.fb-field > span i { font-style: normal; color: var(--text-3); font-size: 11px; margin-left: 4px; }
+.fb-field textarea, .fb-field input {
+  width: 100%; font: 13px/1.5 var(--f-text); padding: 9px 11px; color: var(--text);
+  background: rgba(11, 6, 20, .7); border: 1px solid var(--line); border-radius: var(--r-sm); transition: border-color .2s, box-shadow .2s;
+}
+.fb-field textarea { resize: vertical; min-height: 120px; }
+.fb-field textarea:focus, .fb-field input:focus { outline: none; border-color: var(--a3); box-shadow: 0 0 0 3px rgba(168, 85, 247, .2); }
+.fb-count { justify-self: end; font-family: var(--f-num); font-size: 11px; color: var(--text-3); }
+.fb-count.warn { color: var(--hot); }
+.fb-hp { position: absolute !important; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.fb-ctx { font-size: 11.5px; color: var(--text-3); }
+.fb-ctx:empty, .fb-status:empty { display: none; }
+.fb-ctx b { color: var(--a4); font-weight: 600; }
+.fb-status { padding: 10px 12px; border-radius: 10px; font-size: 13px; border: 1px solid var(--line); background: rgba(124, 58, 237, .14); color: var(--text-2); }
+.fb-status.ok { border-color: var(--a2); color: #fff; background: linear-gradient(90deg, rgba(124, 58, 237, .4), rgba(168, 85, 247, .15)); box-shadow: var(--glow); }
+.fb-status.wait { border-color: var(--line-strong); color: var(--a4); }
+.fb-status.err { border-color: rgba(232, 121, 249, .55); color: var(--hot); background: rgba(232, 121, 249, .08); animation: fb-pulse 1.6s ease-in-out 2; }
+@keyframes fb-pulse { 50% { box-shadow: 0 0 18px rgba(232, 121, 249, .45); } }
+.fb-modal.locked .fb-field, .fb-modal.locked .fb-kinds { opacity: .45; pointer-events: none; }
+.fb-foot { gap: 12px; }
+.fb-note { flex: 1; min-width: 200px; font-size: 11px; color: var(--text-3); }
+@media (max-width: 640px) { .dock .dock-fb { grid-column: 1 / -1; } }
+@media (max-width: 560px) {
+  .fb-kinds { grid-template-columns: 1fr; }
+  .fb-kind { grid-template-columns: 22px auto 1fr; align-items: center; column-gap: 8px; }
+  .fb-foot .mini-btn.big { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .fb-status.err { animation: none; } }

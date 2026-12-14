@@ -8,5 +8,7 @@
   "supabaseUrl": "",
   "supabaseKey": "",
   "maxCharactersPerUser": 5,
-  "maxArtMB": 10
+  "maxArtMB": 10,
+  // адрес Cloudflare Worker для отзывов (worker/feedback-worker.js). Пусто — кнопка «Отзыв» скрыта.
+  "feedbackUrl": "https://rp-feedback.eszhanov26.workers.dev/"
 };
