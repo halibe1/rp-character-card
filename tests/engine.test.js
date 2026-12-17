@@ -130,9 +130,10 @@ test('внешний баф +100% (саппорт): значение ×2 и на
   near(r.stats.punch.value, 2000); near(r.stats.punch.limitRatio, 2, 1e-9);
   assert.strictEqual(r.derived.limit.worst.zone.level, 1);
 });
-test('собственный артефакт (внутренний слой) всё равно может превысить предел', () => {
+test('артефакт (и записанный по-старому как internal) — внешний слой, может превысить предел', () => {
   const r = run(kenos([{ stat: 'punch', mode: 'active', percent: 200, layer: 'internal', source: 'artifact' }]), 'active');
-  near(r.stats.punch.limitRatio, 3, 1e-9);
+  near(r.stats.punch.limitRatio, 3, 1e-9); near(r.stats.punch.value, 3000);
+  assert.strictEqual(r.stats.punch.chain.parts.externalBuff.items.length, 1);
 });
 test('внутренний + внешний: 1000 × 2 × 1.5 = 3000, естественный максимум 2000, нагрузка ×1.5', () => {
   const r = run(kenos([
@@ -643,6 +644,19 @@ test('сила атрибута: внутренние не дальше ×3, с 
   near(m1.value, 300); assert.ok(m1.scopes.all.capped);
   const m2 = run(kenos([{ stat: 'attrPower', percent: 400, mode: 'passive', layer: 'internal', source: 'attribute' }, { stat: 'attrPower', percent: 100, mode: 'passive', layer: 'external' }]), 'passive').derived.mods.attrPower;
   near(m2.value, 350);
+});
+test('артефакт — внешний бафф: сила атрибута свои ×3 → с артефактом ×3,5; без внешнего выше ×3 нельзя', () => {
+  const ap = (percent, source, layer) => ({ stat: 'attrPower', percent, mode: 'passive', layer, source });
+  const val = list => run(kenos(list), 'passive').derived.mods.attrPower.value;
+  near(val([ap(400, 'attribute', 'internal'), ap(100, 'artifact', 'internal')]), 350);
+  near(val([ap(400, 'attribute', 'internal'), ap(10, 'artifact')]), 330);
+  near(val([ap(200, 'attribute', 'internal'), ap(200, 'trait', 'internal'), ap(200, 'style', 'internal')]), 300);
+  near(val([ap(400, 'attribute', 'internal'), ap(100, 'external', 'internal')]), 350);
+});
+test('артефакт и саппорт — разные источники: перемножаются, прочность с ними до ×4', () => {
+  const dur = (percent, source) => ({ stat: 'durability', percent, mode: 'passive', layer: 'internal', source });
+  near(run(kenos([dur(50, 'artifact'), dur(50, 'external')]), 'passive').derived.durability.value, 3000 * 2.25);
+  near(run(kenos([dur(400, 'attribute'), dur(100, 'artifact')]), 'passive').derived.durability.value, 12000);
 });
 test('сила атрибута: дебафф не глубже ÷4 (100% → 25%)', () => {
   const m = run(kenos([{ stat: 'attrPower', percent: 500, type: 'debuff', mode: 'passive', layer: 'internal' }, { stat: 'attrPower', percent: 500, type: 'debuff', mode: 'passive', layer: 'external' }]), 'passive').derived.mods.attrPower;

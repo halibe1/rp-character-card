@@ -36,9 +36,15 @@
   var KIND_LABEL = { buff: 'бафы', debuff: 'дебафы' };
 
   /**
+   * Слой бонуса. Артефакты и источник «Внешний» — всегда внешний слой, что бы ни было записано в layer
+   * (у старых персонажей артефакты сохранены как internal).
+   */
+  function layerOf(b) { return b.layer === 'external' || b.source === 'artifact' || b.source === 'external' ? 'external' : 'internal'; }
+
+  /**
    * Приводит запись бонуса из данных к единому виду.
    * Старые данные поддерживаются:
-   *   нет layer  -> 'internal';
+   *   нет layer  -> 'internal' (кроме артефактов и внешних, см. layerOf);
    *   нет type   -> знак процента (отрицательный = дебафф);
    *   нет scope  -> 'all'; нет enabled -> включён.
    */
@@ -47,7 +53,7 @@
     return {
       id: b.id, label: b.label || '', source: b.source || '', mode: b.mode, stat: b.stat,
       scope: b.scope || 'all',
-      layer: b.layer === 'external' ? 'external' : 'internal',
+      layer: layerOf(b),
       type: b.type === 'debuff' || b.type === 'buff' ? b.type : (p < 0 ? 'debuff' : 'buff'),
       magnitude: Math.abs(p),
       max: b.mode === 'gradual' ? Math.abs(num(b.max, 0)) : 0,
@@ -116,7 +122,7 @@
       formula: f + ' = ' + n(value, 1) };
   }
 
-  /** Множители слоёв цепочки: внутренний (атрибут, трейты, стиль, артефакты) и внешний (саппорты). */
+  /** Множители слоёв цепочки: внутренний (атрибут, трейты, стиль) и внешний (артефакты, саппорты). */
   function layerFactors(cn) {
     var p = cn.parts || {}, g = function (k) { return p[k] ? p[k].factor : 1; };
     return { internal: g('internalBuff') / g('internalDebuff'), external: g('externalBuff') / g('externalDebuff') };
@@ -210,7 +216,7 @@
     var buffs = normalizeBuffs(ch.buffs);
     if (opts.testBuff && opts.testBuff.percent) {
       var tsrc = opts.testBuff.source || 'external';
-      buffs.push(normBuff({ mode: 'active', stat: 'all', percent: opts.testBuff.percent, source: tsrc, layer: tsrc === 'artifact' ? 'internal' : 'external', label: 'Тестовый бафф' }));
+      buffs.push(normBuff({ mode: 'active', stat: 'all', percent: opts.testBuff.percent, source: tsrc, layer: 'external', label: 'Тестовый бафф' }));
     }
     buffs = buffs.filter(function (b) { return b.enabled; });
     /* постепенные бафы: +N% за каждый пост боя, но не больше максимума (в «Пассивных» и «Активных», базу не трогают) */
@@ -1077,7 +1083,7 @@
   }
 
   var api = {
-    compute: compute, abilityStats: abilityStats, abilityTargets: abilityTargets, chain: chain, normBuff: normBuff, normalizeBuffs: normalizeBuffs, stackFactor: stackFactor,
+    compute: compute, abilityStats: abilityStats, abilityTargets: abilityTargets, chain: chain, normBuff: normBuff, layerOf: layerOf, normalizeBuffs: normalizeBuffs, stackFactor: stackFactor,
     pressure: pressure, waterRun: waterRun, reactionCheck: reactionCheck, structureCast: structureCast,
     attributeEndurance: attributeEndurance, staminaEndurance: staminaEndurance, castTime: castTime, staminaRecovery: staminaRecovery, woundsAgainst: woundsAgainst,
     erosion: erosion, martialProgress: martialProgress, apProgress: apProgress,

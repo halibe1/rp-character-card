@@ -315,7 +315,7 @@
   /** Строка про лимит системы статусов для тултипа. */
   function capNote(key) {
     var c = (RULES.statusCaps || {})[key]; if (!c) return '';
-    return '<div class="tt-sub">Лимит системы статусов</div><div>Бафы ×' + fmt(c.buff, 1) + (c.extBuff ? ', внешний ещё ×' + fmt(c.extBuff, 1) : '') + ' (всего до ×' + fmt(c.buffTotal, 1) + '); дебафы ÷' + fmt(c.debuff, 1) + ', с внешним ÷' + fmt(c.debuffTotal, 1) + '.</div>';
+    return '<div class="tt-sub">Лимит системы статусов</div><div>Бафы: свои до ×' + fmt(c.buff, 1) + ', с внешним (артефакт, саппорт) до ×' + fmt(c.buffTotal, 1) + '. Дебафы: до ÷' + fmt(c.debuff, 1) + (c.debuffTotal > c.debuff ? ', с внешним до ÷' + fmt(c.debuffTotal, 1) : '') + '.</div>';
   }
   function powerTipHtml(m) {
     var def = RULES.modifiers[m.key], hit = Object.keys(m.scopes).some(function (sc) { return m.scopes[sc].capped; });
@@ -700,7 +700,7 @@
         'Пассивные бафы работают в «Пассивных» и «Активных», активные — только в «Активных», постепенные растут с каждым постом боя.'
       ]) + '<div class="rstack">' + rNote('<b>Пример.</b> База 100%, баф ×2, дебафф ×1,5 → ' + c('100 × 2 ÷ 1,5 = 133,3%')) + rNote('<b>Слои.</b> Внутренний ×2 и внешний ×1,5 → ' + c('×3') + ', а не ×2,5.') + '</div></div>', true) +
       rCard('caps', 'caps', 'Пределы статусов', 'сколько вообще можно набрать', rKv([
-        ['Прочность', c('×' + SC.durability.buff) + ' / ' + c('×' + SC.durability.buffTotal), 'бафы: свои / всего · дебафф до ' + c('÷' + SC.durability.debuff) + ' / ' + c('÷' + SC.durability.debuffTotal)],
+        ['Прочность', c('×' + SC.durability.buff) + ' / ' + c('×' + SC.durability.buffTotal), 'бафы: свои / с внешним (артефакт, саппорт) · дебафф до ' + c('÷' + SC.durability.debuff) + ' / ' + c('÷' + SC.durability.debuffTotal)],
         ['Сила атрибута', c('×' + SC.attrPower.buff) + ' / ' + c('×' + SC.attrPower.buffTotal), 'дебафф до ' + c('÷' + SC.attrPower.debuff) + ' / ' + c('÷' + SC.attrPower.debuffTotal)],
         ['Сила боевого искусства', c('×' + SC.artPower.buff) + ' / ' + c('×' + SC.artPower.buffTotal), 'дебафф до ' + c('÷' + SC.artPower.debuff) + ' / ' + c('÷' + SC.artPower.debuffTotal)],
         ['Сопротивления', c('×' + SC.resist.buff) + ' / ' + c('×' + SC.resist.buffTotal), 'урон или статус делится на резист; к бафам и дебаффам резиста нет · ослабить до ' + c('÷' + SC.resist.debuffTotal)],
@@ -821,7 +821,7 @@
     { key: 'attribute', label: 'Атрибут', hint: 'бафы от атрибута и его режимов' },
     { key: 'trait', label: 'Трейты', hint: 'бонусы и дебаффы трейтов' },
     { key: 'style', label: 'Стиль', hint: 'боевое искусство и его приёмы' },
-    { key: 'artifact', label: 'Артефакты', hint: 'свои артефакты · могут превысить предел' },
+    { key: 'artifact', label: 'Артефакты', hint: 'внешние бафы · могут превысить предел' },
     { key: 'external', label: 'Внешний', hint: 'саппорты, враги, аномалии · могут превысить предел' }
   ];
   var SCOPE_OPTS = [['all', 'Все аспекты'], ['radius', 'Радиус'], ['power', 'Мощность'], ['speed', 'Скорость']];
@@ -931,7 +931,7 @@ function allocEditor(a, base, i) {
         (g.cons || []).map(function (s) { return '<div class="ab-pc con"><span class="ab-pc-i">−</span><div>' + esc(s) + '</div></div>'; }).join('') + '</div>' : '';
       return '<div class="gift-pick">' + cards + '</div>' + info;
     }
-    function sectorOf(b) { return b.layer === 'external' ? 'external' : (SECTORS.some(function (s) { return s.key === b.source; }) ? b.source : 'other'); }
+    function sectorOf(b) { return b.source === 'artifact' ? 'artifact' : b.layer === 'external' ? 'external' : (SECTORS.some(function (s) { return s.key === b.source; }) ? b.source : 'other'); }
     function sectorSummary(list, sector) {
       function line(mode) {
         var by = {};
@@ -1370,7 +1370,7 @@ function allocEditor(a, base, i) {
         return;
       }
       var ag = t.closest('[data-add-group]');
-      if (ag) { var sk = ag.getAttribute('data-add-group'), gid = makeBuffId(); draft.buffs.push({ id: makeBuffId(), group: gid, mode: 'passive', stat: 'all', percent: '', type: 'buff', layer: sk === 'external' ? 'external' : 'internal', scope: 'all', source: sk, label: '', enabled: true }); renderEditor(); var gi = $('#editorBody [data-gname="' + gid + '"]'); if (gi) gi.focus(); return; }
+      if (ag) { var sk = ag.getAttribute('data-add-group'), gid = makeBuffId(); draft.buffs.push({ id: makeBuffId(), group: gid, mode: 'passive', stat: 'all', percent: '', type: 'buff', layer: E.layerOf({ source: sk }), scope: 'all', source: sk, label: '', enabled: true }); renderEditor(); var gi = $('#editorBody [data-gname="' + gid + '"]'); if (gi) gi.focus(); return; }
       var ar = t.closest('[data-add-row]');
       if (ar) { var rg = ar.getAttribute('data-add-row'), src = draft.buffs.filter(function (b) { return (b.group || b.id) === rg; })[0]; if (src) { if (!src.group) src.group = rg; draft.buffs.push({ id: makeBuffId(), group: rg, mode: src.mode, stat: 'punch', percent: '', type: 'buff', layer: src.layer, scope: 'all', source: src.source, label: src.label, enabled: true }); renderEditor(); } return; }
       var gm = t.closest('[data-gmode]');
@@ -1577,7 +1577,7 @@ function allocEditor(a, base, i) {
         var pct = parseFloat($('#wPct').value);
         if (!isFinite(pct) || pct <= 0) { toast('Укажи процент больше нуля'); $('#wPct').focus(); return; }
         var st = $('#wStat').value, sc = RULES.modifiers[st] && RULES.modifiers[st].scoped;
-        calcState.whatIf.push({ stat: st, percent: pct, type: $('#wType').value, layer: $('#wLayer').value, mode: $('#wMode').value, source: $('#wSource').value, scope: sc ? $('#wScope').value : 'all' });
+        calcState.whatIf.push({ stat: st, percent: pct, type: $('#wType').value, layer: E.layerOf({ layer: $('#wLayer').value, source: $('#wSource').value }), mode: $('#wMode').value, source: $('#wSource').value, scope: sc ? $('#wScope').value : 'all' });
         $('#wPct').value = ''; renderWhatIf(); return;
       }
       var wd = e.target.closest('[data-wi-del]'); if (wd) { calcState.whatIf.splice(+wd.getAttribute('data-wi-del'), 1); renderWhatIf(); return; }

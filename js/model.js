@@ -34,13 +34,13 @@
     return c;
   }
   /**
-   * Старый бафф -> новый формат. Нет layer — внутренний; нет type — по знаку процента
+   * Старый бафф -> новый формат. Нет layer — внутренний (артефакты и внешний источник — всегда внешние); нет type — по знаку процента
    * (дальше процент хранится положительным); нет scope — «все аспекты»; нет enabled — включён.
    */
   function upgradeBuff(b) {
     var p = parseFloat(b.percent);
     var type = b.type === 'debuff' || b.type === 'buff' ? b.type : (p < 0 ? 'debuff' : 'buff');
-    return Object.assign({}, b, { type: type, percent: isFinite(p) ? Math.abs(p) : b.percent, layer: b.layer === 'external' ? 'external' : 'internal', scope: b.scope || 'all', enabled: b.enabled !== false });
+    return Object.assign({}, b, { type: type, percent: isFinite(p) ? Math.abs(p) : b.percent, layer: E.layerOf(b), scope: b.scope || 'all', enabled: b.enabled !== false });
   }
   /** Способность атрибута в полном формате (данные могут быть чужими: приводим типы). */
   function normAbility(a) {
