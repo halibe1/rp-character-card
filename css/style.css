@@ -1322,3 +1322,61 @@ body.is-capturing { cursor: progress; }
   .fb-foot .mini-btn.big { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .fb-status.err { animation: none; } }
+
+/* ---------- «Заполнить с ИИ» (js/ai-fill.js) ---------- */
+.ai-box { width: min(720px, 100%); }
+.ai-body { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.modal-body .ai-lead { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text); }
+.ai-step { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 14px; }
+.ai-n { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font: 700 14px var(--f-num); color: #fff; background: rgba(124, 58, 237, .45); border: 1px solid var(--line-strong); }
+.ai-c { display: grid; gap: 10px; min-width: 0; }
+.modal-body .ai-c h3 { margin: 6px 0 0; font-size: 13px; letter-spacing: .04em; text-transform: none; color: #fff; }
+.ai-body textarea {
+  display: block; width: 100%; min-height: 104px; resize: vertical; padding: 10px 12px; font: 13px/1.5 var(--f-text); color: var(--text);
+  background: rgba(11, 6, 20, .7); border: 1px solid var(--line); border-radius: var(--r-sm); transition: border-color .2s, box-shadow .2s;
+}
+.ai-body textarea::placeholder { color: var(--text-3); }
+.ai-body textarea:focus { outline: none; border-color: var(--a3); box-shadow: 0 0 0 3px rgba(168, 85, 247, .2); }
+.ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ai-row a.mini-btn { text-decoration: none; display: inline-flex; align-items: center; }
+.ai-row .ai-hint { flex: 1 1 220px; }
+.modal-body .ai-hint, .ai-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+.ai-ok { font-size: 13px; color: var(--a4); }
+.ai-ok.err { color: var(--hot); }
+.ai-more > summary { cursor: pointer; font-size: 12.5px; color: var(--a3); }
+.ai-more textarea { margin-top: 8px; font-size: 12px; }
+.ai-help { border-top: 1px solid var(--line); padding-top: 14px; }
+.ai-help ul, .ai-list ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.ai-help b { color: var(--text); }
+.ai-res { display: grid; gap: 12px; padding: 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: rgba(124, 58, 237, .14); overflow-wrap: anywhere; }
+.ai-res.err { border-color: rgba(232, 121, 249, .55); color: var(--hot); background: rgba(232, 121, 249, .08); font-size: 13px; line-height: 1.5; }
+.ai-name { font-size: 17px; font-weight: 600; color: #fff; }
+.ai-name small { margin-left: 6px; font-size: 12.5px; font-weight: 400; color: var(--text-2); }
+.ai-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-tags .tag { font-size: 12px; padding: 3px 10px; color: var(--text-2); }
+.ai-tags .tag b { color: #fff; font-family: var(--f-num); }
+.ai-sum { font-size: 13px; color: var(--text); }
+.ai-list > b { font-size: 13px; color: var(--a4); }
+.ai-list.warn > b, .ai-list.warn li::marker { color: var(--hot); }
+.modal-body .ai-list p { margin: 4px 0 0; font-size: 13px; }
+.ai-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ai-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; cursor: pointer; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-1); }
+.ai-opt:hover { border-color: var(--line-strong); }
+.ai-opt:has(input:checked) { border-color: var(--a2); background: rgba(124, 58, 237, .28); }
+.ai-opt input { accent-color: var(--a2); margin: 2px 0 0; flex: none; }
+.ai-opt b { display: block; font-size: 13px; color: #fff; }
+.ai-opt small { font-size: 12px; line-height: 1.4; color: var(--text-2); }
+.ai-offscreen { position: fixed !important; left: -9999px; top: 0; }
+.ai-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 14px; padding: 10px 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: rgba(124, 58, 237, .16); font-size: 13px; color: var(--text-2); }
+.ai-bar b { color: #fff; }
+@media (max-width: 640px) {
+  .ai-step { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ai-n { width: 26px; height: 26px; font-size: 12px; }
+  .ai-step .ai-n { grid-row: 1; grid-column: 1; }
+  .ai-c { grid-row: 1; grid-column: 1; }
+  .modal-body .ai-c h3 { margin: 0; padding: 4px 0 4px 36px; }
+  .ai-opts { grid-template-columns: 1fr; }
+  .ai-row .mini-btn.big { width: 100%; min-height: 44px; }
+}
+/* длинное имя: список персонажей не вылезает за шапку на телефоне */
+@media (max-width: 640px) { .id-block > div:last-child, .char-select-wrap { min-width: 0; max-width: 100%; } .char-select-wrap { flex-wrap: wrap; } .char-name { min-width: 0; overflow-wrap: anywhere; } .char-select { min-width: 0; max-width: 100%; } }

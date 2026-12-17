@@ -782,5 +782,104 @@ test('классификация меняет бафы от атрибута н�
   near(inf.speed.value, 12.5); near(self.speed.value, 17.5); near(uni.speed.value, 15);
   near(inf.punch.value, 1500); near(self.punch.value, 1500); near(inf.lift.value, 200 / 1.5, 1e-6); near(self.lift.value, 200 / 1.5, 1e-6);
 });
+section('Заполнить с ИИ: запрос и разбор ответа');
+const AI = require('../js/ai-import.js');
+const GOOD = {
+  name: 'Рин', gift: 'senses', attribute: { name: 'Лёд', description: 'Холод', classification: 'influence' },
+  stats: { punch: 1200, lift: 250, speed: 40, reaction: 180, stamina: null }, weightKg: 60, awakenings: 1, ap: 300, sp: null,
+  styles: [{ name: 'Кендо', strikeType: 'slashBlade' }], traits: [{ name: 'Гений', description: '' }],
+  abilities: [{ id: 'a1', parentId: null, name: 'Копьё', description: 'Сила копья {сила 50%}, дальность 15 м', pros: ['плюс'], cons: [], entryCost: 10, upkeepCost: null, ap: 100 },
+    { id: 'a2', parentId: 'a1', name: 'Осколок', description: '{сила 0.5}', persona: true }],
+  buffs: [{ label: 'Режим', source: 'attribute', mode: 'active', stat: 'punch', type: 'buff', percent: 50 }, { label: 'Режим', source: 'attribute', mode: 'active', stat: 'speed', type: 'buff', percent: 20 },
+    { label: 'Кольцо', source: 'artifact', mode: 'passive', stat: 'attrPower', type: 'buff', percent: 30, scope: 'power' }],
+  notes: ['SP не указаны']
+};
+const conv = x => AI.convert(AI.parse(typeof x === 'string' ? x : JSON.stringify(x)), RULES);
+test('запрос содержит анкету, а все метки из него сайт понимает', () => {
+  const p = AI.prompt('Меня зовут Рин', RULES);
+  assert.ok(p.includes('Меня зовут Рин')); assert.deepStrictEqual(AI.badTags(p.split('## Метки')[1].split('## Анкета')[0], RULES), []);
+  assert.ok(/приложена/.test(AI.prompt('', RULES)));
+});
+test('запрос перечисляет все одарённости, классификации и типы удара из rules.js', () => {
+  const p = AI.prompt('', RULES);
+  [RULES.gifts, RULES.abilities.classifications, RULES.strike.types, RULES.buffSources].forEach(m => Object.keys(m).filter(Boolean).forEach(k => assert.ok(p.includes('"' + k + '"'), k)));
+});
+test('множители из запроса считаются так, как там написано: x2.5, x1, x0.5, 50% = ×1.5', () => {
+  const c = clone(KENOS); c.abilities = [{ id: 'a', name: 'A', ap: 0, description: '{сила x2.5} {сила x1} {сила x0.5} {сила 50%}' }];
+  assert.deepStrictEqual(run(c, 'base').derived.abilities[0].lines.map(l => Math.round(l.value)), [2500, 1000, 500, 1500]);
+});
+test('хороший ответ: поля, связи способностей, группы бафов, слой артефакта', () => {
+  const r = AI.convert(AI.parse(JSON.stringify(GOOD)), RULES, 'Копьё. Сила копья +50%, дальность 15 м. Плюсы: плюс'), c = r.character;
+  assert.strictEqual(c.name, 'Рин'); assert.strictEqual(c.gift, 'senses'); near(c.stats.punch, 1200); assert.ok(!('stamina' in c.stats));
+  assert.deepStrictEqual(r.missing, ['стамина', 'SP']); assert.deepStrictEqual(r.warnings, []); assert.deepStrictEqual(r.notes, ['SP не указаны']);
+  assert.strictEqual(c.abilities[1].parentId, c.abilities[0].id); assert.notStrictEqual(c.abilities[0].id, 'a1'); assert.strictEqual(c.abilities[1].persona, false);
+  assert.strictEqual(c.buffs[0].group, c.buffs[1].group); assert.notStrictEqual(c.buffs[0].group, c.buffs[2].group); assert.strictEqual(c.buffs[2].layer, 'external'); assert.strictEqual(c.buffs[2].scope, 'power');
+});
+test('ответ с текстом вокруг, ```json и меткой {сила 50%} до данных', () => {
+  assert.strictEqual(conv('Вот, метки вида {сила 50%} расставил:\n```json\n' + JSON.stringify(GOOD, null, 2) + '\n```\nГотово!').character.name, 'Рин');
+});
+test('огрехи чатов: лишняя запятая, комментарий, «умные» кавычки, перенос строки и кавычки внутри текста', () => {
+  const c = conv('{\n “name”: “Рин”, // имя\n "attribute": { "name": "Лёд", "description": "Первая строка\nвторая: он сказал "привет" всем" },\n "stats": { "punch": 1000, },\n "traits": [],\n}').character;
+  assert.strictEqual(c.name, 'Рин'); assert.strictEqual(c.attribute.description, 'Первая строка\nвторая: он сказал "привет" всем'); near(c.stats.punch, 1000);
+});
+const FOX = 'Лисички. Она может создавать лисичек, они отвлекают противников и мешают им. Количество ограничено девятью штуками. Создание: 20% стамины, поддержание 2%, фиксировано.';
+const foxAnswer = () => ({ name: 'Аяна', abilities: [{ name: 'Лисички', description: FOX, pros: ['Отвлекают противников'], cons: ['Не больше девяти лисичек'], entryCost: 20, upkeepCost: 2, fixedCost: true }] });
+test('плюсы и минусы, которых анкета не называет, убираются с предупреждением; описание цело', () => {
+  const r = AI.convert(foxAnswer(), RULES, FOX), a = r.character.abilities[0];
+  assert.deepStrictEqual([a.pros, a.cons], [[], []]); assert.strictEqual(a.description, FOX); assert.ok(a.fixedCost); assert.ok(/сам придумал/.test(r.warnings.join()));
+});
+test('названные в анкете плюсы и минусы остаются без предупреждений', () => {
+  ['Плюсы: отвлекают противников. Минусы: не больше девяти лисичек.', '\n+ Отвлекают противников\n[-] Не больше девяти лисичек', '\nПреимущества\nОтвлекают противников\nНедостатки\nНе больше девяти лисичек'].forEach(t => {
+    const r = AI.convert(foxAnswer(), RULES, FOX + ' ' + t); assert.strictEqual(r.character.abilities[0].pros.length, 1, t); assert.strictEqual(r.character.abilities[0].cons.length, 1); assert.deepStrictEqual(r.warnings, []);
+  });
+});
+test('сверка по каждому пункту: значки Discord :37plus: / :38minus:, выдуманное убрано, пропущенное названо', () => {
+  const sheet = FOX + '\n:37plus: Ваши звериные чувства обострены, реакция повышена.\n:38minus:  Характер невероятно коварен, персонаж патологический лжец.\n:16arrow: Прочее';
+  const g = foxAnswer(); g.abilities[0].cons.push('Характер коварен, персонаж патологический лжец');
+  const r = AI.convert(g, RULES, sheet), a = r.character.abilities[0], w = r.warnings.join('\n');
+  assert.deepStrictEqual([a.pros, a.cons], [[], ['Характер коварен, персонаж патологический лжец']]); assert.ok(/Убрал: 2/.test(w)); assert.ok(/пропустил.*Ваши звериные чувства/.test(w)); assert.ok(!/патологический/.test(w));
+});
+test('«плюс» посреди фразы, дефис списка и «+40%» пометкой не считаются', () => {
+  const r = AI.convert(foxAnswer(), RULES, FOX + '\n- Отвлекают противников\n+40% отвлекают противников\nОна, плюс ко всему, не больше девяти лисичек'); assert.deepStrictEqual([r.character.abilities[0].pros, r.character.abilities[0].cons], [[], []]);
+});
+test('траты по правилу из запроса сходятся с «пределами» анкеты при 2000 AP: 45/5 → 5/0,5; фиксированные 25 и 20/2 не меняются', () => {
+  const c = clone(KENOS); c.ap = 2000; c.abilities = [{ id: 'a', name: 'A', entryCost: 45, upkeepCost: 5 }, { id: 'b', name: 'B', entryCost: 25, fixedCost: true }, { id: 'c', name: 'C', entryCost: 20, upkeepCost: 2, fixedCost: true, persona: true, personaAp: 1000 }].map(a => Object.assign({ ap: 0, description: '' }, a));
+  const eff = {}; run(c, 'base').derived.abilities.forEach(a => { eff[a.id] = a.fixedCost ? [a.entry, a.upkeep] : [a.entryEff, a.upkeepEff]; });
+  near(eff.a[0], 5); near(eff.a[1], 0.5); near(eff.b[0], 25); near(eff.c[0], 20); near(eff.c[1], 2);
+});
+test('стамина больше 100 в базе — просим проверить', () => { assert.ok(/Стамина 300%/.test(conv({ name: 'X', stats: { stamina: 300 } }).warnings.join())); });
+test('анкеты нет или она от другого персонажа: плюсы не трогаем, просим проверить', () => {
+  ['', 'Борис, боксёр. Бьёт кулаком очень больно, живёт в Осаке вместе с собакой.'].forEach(t => { const r = AI.convert(foxAnswer(), RULES, t); assert.strictEqual(r.character.abilities[0].pros.length, 1); assert.ok(/проверь/.test(r.warnings.join())); });
+});
+test('образец в запросе не подсказывает плюсы и минусы', () => {
+  const t = JSON.parse(AI.prompt('', RULES).split('```json')[1].split('```')[0]); assert.deepStrictEqual([t.abilities[0].pros, t.abilities[0].cons], [[], []]);
+});
+test('числа текстом: «1 000 кг», «2,5», «1,000», «−40»', () => {
+  near(AI.num('1 000 кг'), 1000); near(AI.num('2,5'), 2.5); near(AI.num('1,000'), 1000); near(AI.num('−40%'), -40); near(AI.num('0,250'), 0.25); assert.strictEqual(AI.num('нет'), null); assert.strictEqual(AI.num(null), null);
+});
+test('понятные ошибки: пусто, обычный текст, обрыв, чужой JSON', () => {
+  assert.throws(() => AI.parse(' '), /Вставь/); assert.throws(() => AI.parse('Сила {сила 50%}'), /нет данных/);
+  assert.throws(() => AI.parse(JSON.stringify(GOOD).slice(0, 300)), /обрывается/); assert.throws(() => AI.parse('{"a": 1}'), /не карточка/);
+});
+test('непонятное не теряется молча: стат, процент, метка, лишние способности', () => {
+  const r = conv({ name: 'X', stats: {}, abilities: Array.from({ length: 14 }, (_, i) => ({ name: 'Сп' + i, description: i ? '' : '{крутость 50%}' })), buffs: [{ label: 'А', stat: 'ум', percent: 10 }, { label: 'Б', stat: 'удар', percent: null }, { label: 'В', stat: 'Скорость', percent: -20 }] });
+  assert.strictEqual(r.character.abilities.length, RULES.abilities.max); assert.strictEqual(r.character.buffs.length, 1); assert.strictEqual(r.character.buffs[0].type, 'debuff'); near(r.character.buffs[0].percent, 20);
+  ['крутость', 'Сп13', '«А»', '«Б»'].forEach(x => assert.ok(r.warnings.join(' ').includes(x), x));
+});
+test('кольцо подспособностей разрывается; картинки и ссылки от ИИ не принимаются', () => {
+  const c = conv({ name: 'X', art: 'https://x/y.png', abilities: [{ id: '1', parentId: '2', name: 'А', images: ['https://x/z.png'] }, { id: '2', parentId: '1', name: 'Б' }] }).character;
+  assert.ok(c.abilities.some(a => !a.parentId)); assert.strictEqual(c.art, null); assert.deepStrictEqual(c.abilities[0].images, []);
+});
+test('обновление готового персонажа: меняется найденное, арт, картинки и прочее остаются', () => {
+  const base = Object.assign(clone(KENOS), { art: 'data:image/png;base64,AA', sp: 77 }); base.abilities[0].name = 'Копьё'; base.abilities[0].images = ['data:image/png;base64,BB'];
+  const m = AI.merge(base, conv(GOOD).character);
+  assert.strictEqual(m.id, 'kenos'); assert.strictEqual(m.name, 'Рин'); assert.strictEqual(m.art, base.art); near(m.sp, 77); near(m.stats.stamina, 100); near(m.stats.punch, 1200);
+  assert.deepStrictEqual(m.abilities[0].images, ['data:image/png;base64,BB']); assert.strictEqual(m.abilities.length, 2);
+});
+test('итог считается движком: удар 1200 × 1.5 в «Активных», сила атрибута с кольцом 130% (мощность)', () => {
+  const c = Object.assign({ weightKg: 70, awakenings: 0, ap: 0, sp: 0 }, conv(GOOD).character); c.stats.stamina = 100; c.attribute.classification = 'universal';
+  const r = run(c, 'active'); near(r.stats.punch.value, 1200 * (1 + 0.5 * 1.3)); near(r.derived.mods.attrPower.scopes.power.value, 130);
+});
+
 console.log('\n' + (failed ? '✗ ПРОВАЛЕНО: ' + failed + ', ' : '') + 'пройдено: ' + passed + ' из ' + (passed + failed));
 process.exit(failed ? 1 : 0);

@@ -837,6 +837,7 @@
   /** Вкладки формы: общая информация, способности, бафы и дебафы. */
   var edTab = 'general';
   function showEdTab() {
+    var aib = $('#editorBody [data-ai-bar]'); if (aib) aib.hidden = edTab !== 'general';
     $$('#editorBody .ed-grid > section').forEach(function (sec) { sec.hidden = (sec.getAttribute('data-etab') || 'general') !== edTab; });
     $$('#edTabs [data-etab]').forEach(function (b) {
       b.setAttribute('aria-selected', b.getAttribute('data-etab') === edTab ? 'true' : 'false');
@@ -846,21 +847,37 @@
     });
   }
   function setEdTab(t) { edTab = t; showEdTab(); $('#editorBody').scrollTop = 0; }
-  function openEditor(isNew) {
+  /** preset — готовые данные (из «Заполнить с ИИ»): открываются в форме как несохранённые правки. */
+  function openEditor(isNew, preset) {
     editingNew = !!isNew;
-    draft = isNew ? blankCharacter() : clone(ch);
+    draft = preset || (isNew ? blankCharacter() : clone(ch));
     edTab = 'general';
-    $('#editorTitle').textContent = isNew ? 'Новый персонаж' : 'Персонаж · ' + (ch.name || '');
+    $('#editorTitle').textContent = isNew ? 'Новый персонаж' : 'Персонаж · ' + (draft.name || '');
     $('#btnDelete').hidden = isNew;
     var noDel = Remote ? !ch.ownerId : chars.length <= 1;
     $('#btnDelete').disabled = noDel;
     $('#btnDelete').title = noDel ? (Remote ? 'Этого персонажа нет на сервере' : 'Нельзя удалить последнего персонажа') : '';
     $('#btnExport').hidden = isNew;
     renderEditor();
-    draftSnap = JSON.stringify(draft);
+    draftSnap = preset ? '' : JSON.stringify(draft);
     $('#editor').hidden = false;
     document.body.style.overflow = 'hidden';
     var first = $('#editorBody input'); if (first) first.focus();
+  }
+  /** Пустая заготовка первого запуска, в которую игрок ещё ничего не вписал. */
+  function isTemplate(c) { return !!c && !c.updatedAt && !c.ownerId && !c.art && /^hero-/.test(c.id) && c.name === 'Новый герой'; }
+  /** «Заполнить с ИИ»: окно с запросом и ответом (ai-fill.js); результат попадает в форму, сохраняет его сам игрок. */
+  function openAi() {
+    if (Remote && !Remote.user()) { needLogin(); return; }
+    window.RPAiFill.open({
+      rules: RULES, current: ch && canEdit(ch) ? { name: ch.name || 'Без имени', template: isTemplate(ch) } : null,
+      onApply: function (r, target) {
+        var same = target === 'current', base = blankCharacter();
+        if (same) { if (isTemplate(ch)) { base.id = ch.id; base.createdAt = ch.createdAt; } else base = ch; }
+        openEditor(!same, normalize(window.RPAiImport.merge(base, r.character)));
+        toast('Проверь данные и нажми «Сохранить»');
+      }
+    });
   }
   function closeEditor() { $('#editor').hidden = true; draft = null; draftSnap = null; document.body.style.overflow = ''; hideTip(); }
   /** Есть ли в форме несохранённые правки (сравниваем с тем, что было при открытии). */
@@ -1027,6 +1044,7 @@ function allocEditor(a, base, i) {
     }
     var nTraits = d.traits.length;
     body.innerHTML =
+      '<div class="ai-bar" data-ai-bar><span><b>Есть анкета?</b> Нейросеть заполнит форму за тебя.</span><button type="button" class="mini-btn" data-open-ai>✦ Заполнить с ИИ</button></div>' +
       '<div class="ed-grid">' +
       // арт
       '<section class="ed-sec ed-art"><h3>Арт для карточки</h3>' +
@@ -1196,6 +1214,7 @@ function allocEditor(a, base, i) {
     el.className = 'modal'; el.id = 'welcome';
     el.innerHTML = '<div class="modal-backdrop" data-wel="close"></div><div class="modal-box panel" role="dialog" aria-modal="true" aria-label="Как пользоваться"><div class="modal-head"><h2 class="editor-title">Как пользоваться карточкой</h2><button class="close-btn" data-wel="close" aria-label="Закрыть">✕</button></div><div class="modal-body welcome-body">' +
       '<p>Это карточка РП-персонажа: статы считаются по правилам сервера, ты вводишь только исходные данные.</p>' +
+      '<p class="wel-ai"><b>Быстрый способ:</b> нажми «✦ Заполнить с ИИ», вставь свою анкету, и нейросеть заполнит карточку. Останется проверить числа. Или заполни сам:</p>' +
       '<ol class="wel-steps">' +
       '<li><b>Нажми «✎ Редактировать».</b> Впиши имя. В «Базовых характеристиках» укажи голые значения из анкеты, без бонусов: сила удара, сила на подъём, скорость, реакция, стамина.</li>' +
       '<li><b>Атрибут и способности.</b> Название и описание атрибута пиши как в анкете. Число стата в способности вставляй меткой: <code>{speed 910%}</code>, <code>{punch 280%}</code>, <code>{durability 150%}</code>. Сайт сам посчитает значение от статов. Траты стамины указываются у каждой способности.</li>' +
@@ -1203,7 +1222,7 @@ function allocEditor(a, base, i) {
       '<li><b>Арт, трейты, стили боя.</b> Арт можно загрузить в редакторе, трейты и стили добавляются кнопками «+».</li>' +
       '<li><b>Сохрани данные у себя.</b> Персонажи хранятся только в этом браузере. Нажимай «⬇ Скачать данные», а «⬆ Загрузить» вернёт их на любом устройстве.</li>' +
       '</ol>' +
-      '<div class="wel-actions"><button class="mini-btn accent big" data-wel="edit">✎ Начать заполнять</button><button class="mini-btn" data-wel="load">⬆ Загрузить из файла</button><button class="mini-btn" data-wel="example">Посмотреть пример (Кенос)</button></div>' +
+      '<div class="wel-actions"><button class="mini-btn accent big" data-wel="ai">✦ Заполнить с ИИ</button><button class="mini-btn" data-wel="edit">✎ Заполнить самому</button><button class="mini-btn" data-wel="load">⬆ Загрузить из файла</button><button class="mini-btn" data-wel="example">Посмотреть пример (Кенос)</button></div>' +
       '</div></div>';
     document.body.appendChild(el);
     function close() { el.remove(); document.removeEventListener('keydown', onKey); try { localStorage.setItem('rp-welcome', '1'); } catch (e) { /* ок */ } }
@@ -1213,6 +1232,7 @@ function allocEditor(a, base, i) {
       var b = e.target.closest('[data-wel]'); if (!b) return;
       var k = b.getAttribute('data-wel');
       if (k === 'close') { close(); return; }
+      if (k === 'ai') { close(); openAi(); return; }
       if (k === 'edit') { close(); if (canEdit(ch)) openEditor(false); return; }
       if (k === 'load') { close(); $('#restoreFile').click(); return; }
       if (k === 'example') {
@@ -1230,7 +1250,7 @@ function allocEditor(a, base, i) {
         }).catch(function (err) { toast('Не удалось: ' + err.message); });
       }
     });
-    var f = el.querySelector('[data-wel=edit]'); if (f) f.focus();
+    var f = el.querySelector('[data-wel=ai]'); if (f) f.focus();
   }
 
   function exportAll() {
@@ -1337,6 +1357,7 @@ function allocEditor(a, base, i) {
     });
     body.addEventListener('click', function (e) {
       var t = e.target;
+      if (t.closest('[data-open-ai]')) { if (editorDirty() && !confirm('Открыть «Заполнить с ИИ»? Несохранённые изменения в форме пропадут.')) return; closeEditor(); openAi(); return; }
       if (t.closest('#artPick') || t.closest('#artDrop')) { $('#artFile').click(); return; }
       if (t.closest('#artRemove')) { draft.art = null; renderEditor(); return; }
       var apc = t.closest('[data-add-pc]');
@@ -1607,6 +1628,7 @@ function allocEditor(a, base, i) {
     bindShot();
     $('#charSelect').addEventListener('change', function () { selectCharacter(this.value); });
     $('#btnEdit').addEventListener('click', function () { if (ch && canEdit(ch)) openEditor(false); });
+    $('#btnAi').addEventListener('click', openAi);
     $('#btnNew').addEventListener('click', function () {
       if (!ch) return;
       if (Remote && !Remote.user()) { needLogin(); return; }
