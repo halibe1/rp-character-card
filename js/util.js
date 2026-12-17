@@ -35,6 +35,20 @@
   }
 
 
+  /** Подгрузка библиотеки с CDN. Повторный вызов вернёт ту же загрузку; после ошибки можно пробовать снова. */
+  var scripts = {};
+  function loadScript(url, timeoutMs) {
+    if (scripts[url]) return scripts[url];
+    var p = scripts[url] = new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      var t = setTimeout(function () { rej(new Error('не дождались ' + url)); }, timeoutMs || 20000);
+      s.onload = function () { clearTimeout(t); res(); };
+      s.onerror = function () { clearTimeout(t); rej(new Error('не загрузилось ' + url)); };
+      s.src = url; document.head.appendChild(s);
+    });
+    p.catch(function () { delete scripts[url]; });
+    return p;
+  }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   var ICON = {
     punch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 10V7a2 2 0 0 1 4 0v3M10 9V6a2 2 0 0 1 4 0v4M14 9.5V7a2 2 0 0 1 4 0v6c0 4-2.5 7-6.5 7S5 17.5 5 14v-3a1.5 1.5 0 0 1 3 0"/><path d="M9 14h4"/></svg>',
@@ -50,5 +64,5 @@
   };
 
 
-  window.RPUtil = { $: $, $$: $$, fmt: fmt, esc: esc, tipAttr: tipAttr, clone: clone, toast: toast, cap: cap, ICON: ICON };
+  window.RPUtil = { $: $, $$: $$, fmt: fmt, esc: esc, tipAttr: tipAttr, clone: clone, toast: toast, cap: cap, loadScript: loadScript, ICON: ICON };
 })();

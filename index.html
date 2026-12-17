@@ -9,6 +9,21 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600&family=Unbounded:wght@400;600;800&display=swap&subset=cyrillic" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Библиотеки с CDN не блокируют запуск: 3D догружается после старта, скриншоты — по нажатию кнопки.
+    window.RP_LIBS = {
+      three: 'https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js',
+      shot: 'https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js'
+    };
+    // Облегчённый режим: выбор пользователя; если не выбирал — включаем сами на устройствах с ≤ 2 ГБ памяти.
+    window.RPLite = function () {
+      var v = null; try { v = localStorage.getItem('rp-lite'); } catch (e) { /* ок */ }
+      if (v === '1') return true; if (v === '0') return false;
+      return !!(navigator.deviceMemory && navigator.deviceMemory <= 2);
+    };
+    if (window.RPLite()) document.documentElement.classList.add('lite');
+    else (function () { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = window.RP_LIBS.three; document.head.appendChild(l); })();
+  </script>
 </head>
 <body>
   <div class="bg-layer" aria-hidden="true">
@@ -178,8 +193,6 @@
   <script src="data/rules.js"></script>
   <script src="data/characters.js"></script>
   <script src="data/config.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
   <script>
     // supabase-js нужен только для общего сервера; без ключей в data/config.js не грузим лишние ~100 КБ
     (function () { var c = (window.RP_DATA || {}).config || {}; if (c.supabaseUrl && c.supabaseKey) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"><\/script>'); })();

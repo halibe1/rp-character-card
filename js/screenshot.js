@@ -89,6 +89,7 @@
     // CSS-карточка (облегчённый режим): html-to-image не понимает backface-visibility — оборот с профилем просвечивал зеркально.
     each(frame, '.css-back', function (n) { n.remove(); });
     each(frame, '.css-card', function (n) { n.classList.remove('flipped', 'held'); });
+    each(frame, 'img:not([src])', function (n) { n.remove(); });   // персонаж без арта: на пустой картинке html-to-image падает
     if (ctx.figure && ctx.figure.webgl) each(frame, '.figure-fallback', function (n) { n.remove(); });
     // дубликаты id и тяжёлые атрибуты подсказок в клоне не нужны
     each(frame, '[id]', function (n) { n.removeAttribute('id'); });
@@ -218,21 +219,30 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
   }
 
+  /** html-to-image нужна только здесь, поэтому грузится при первом скриншоте. */
+  function loadLib() {
+    if (root.htmlToImage) return Promise.resolve();
+    return root.RPUtil.loadScript(root.RP_LIBS.shot).then(function () { if (!root.htmlToImage) throw new Error('пустая библиотека'); })
+      .catch(function (e) { console.warn(e); throw new Error('библиотека html-to-image не загрузилась (нужен интернет)'); });
+  }
+
   var busy = false;
   function capture(kind, ctx) {
     if (busy) return Promise.reject(new Error('скриншот уже готовится'));
-    if (!root.htmlToImage) return Promise.reject(new Error('библиотека html-to-image не загрузилась (нужен интернет)'));
     busy = true;
     var size = Object.assign({}, SIZES[kind] || SIZES.full);
     var name = kind === 'ability' ? slug(ctx.name) + '-' + slug(ctx.abilityName || 'ability') + '.png' : slug(ctx.name) + '-' + ctx.mode + (kind === 'card' ? '-card' : '') + '.png';
-    var host = el('div', 'xp-host');
-    host.style.width = size.w + 'px'; host.style.height = size.h ? size.h + 'px' : 'auto';
-    var frame = kind === 'card' ? buildCard(ctx) : kind === 'ability' ? buildAbility(ctx) : buildFull();
-    cleanup(frame, ctx);
-    host.appendChild(frame);
-    document.body.appendChild(host);
-    if (!size.h) { size.h = Math.ceil(frame.scrollHeight); host.style.height = size.h + 'px'; }
+    var host = null, frame = null;
     document.body.classList.add('is-capturing');
+    function build() {
+      host = el('div', 'xp-host');
+      host.style.width = size.w + 'px'; host.style.height = size.h ? size.h + 'px' : 'auto';
+      frame = kind === 'card' ? buildCard(ctx) : kind === 'ability' ? buildAbility(ctx) : buildFull();
+      cleanup(frame, ctx);
+      host.appendChild(frame);
+      document.body.appendChild(host);
+      if (!size.h) { size.h = Math.ceil(frame.scrollHeight); host.style.height = size.h + 'px'; }
+    }
 
     var ratios = kind === 'ability' ? [2, 1.5] : RATIOS;   // способность: 2000 px в ширину хватает, файл вдвое легче
     function attempt(i, lastErr) {
@@ -243,8 +253,11 @@
       });
     }
 
-    return fontsLoaded()
+    // сцена 3D может ещё догружаться — собираем кадр, когда она готова
+    return loadLib()
       .then(function () { return ctx.figure ? ctx.figure.ready() : null; })
+      .then(build)
+      .then(fontsLoaded)
       .then(function () { return imagesLoaded(frame); })
       .then(nextFrame)
       .then(getFontCSS)
@@ -259,7 +272,7 @@
       .then(function (r) { finish(); return r; }, function (e) { finish(); throw e; });
 
     function finish() {
-      host.remove();
+      if (host) host.remove();
       document.body.classList.remove('is-capturing');
       busy = false;
     }

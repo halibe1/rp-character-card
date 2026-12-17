@@ -290,7 +290,6 @@
         var p = L.perStat[s];
         return '<div' + tipAttr(RULES.stats[s].label, 'текущее ' + fmt(p.current, 1) + ' / естеств. максимум ' + fmt(p.natural, 1) + ' = ×' + fmt(p.ratio, 2), esc(p.zone.label) + (p.harmless ? '<br>Реакция не вредит телу при превышении.' : '')) + '>' + esc(RULES.stats[s].short) + '<b>×' + fmt(p.ratio, 2) + '</b></div>';
       }).join('') + '</div>' +
-      (L.reactionWarning ? '<div class="limit-warn">⚠ ' + esc(L.reactionWarning) + '</div>' : '') +
       '<details class="test-buff"' + (testOpen || view.testBuff ? ' open' : '') + '><summary>Проверить чужой бафф на все физ. статы <output>+' + view.testBuff + '%</output></summary>' +
       '<div class="row2"><input type="range" id="testBuff" min="0" max="500" step="10" value="' + view.testBuff + '" aria-label="Тестовый бафф, %">' +
       '<select id="testSource" aria-label="Источник"><option value="external"' + (view.testSource === 'external' ? ' selected' : '') + '>внешний</option><option value="artifact"' + (view.testSource === 'artifact' ? ' selected' : '') + '>артефакт</option></select></div></details>';
@@ -466,11 +465,16 @@
   }
   function closeModal() { $('#modal').hidden = true; document.body.style.overflow = ''; hideTip(); }
 
+  var rulesEl = null;
   function renderModal() {
     $('#modalTabs').innerHTML = TABS.map(function (t) { return '<button role="tab" data-mtab="' + t.id + '" aria-selected="' + (t.id === currentTab) + '">' + esc(t.label) + '</button>'; }).join('');
     $('#modalTitle').textContent = TABS.filter(function (t) { return t.id === currentTab; })[0].label;
     var body = $('#modalBody'), keep = body.scrollTop;
-    body.innerHTML = { abilities: tabAbilities, calc: tabCalc, progress: tabProgress, rules: tabRules }[currentTab]();
+    if (currentTab === 'rules') {
+      // правила от персонажа не зависят: собираем один раз и дальше показываем готовый узел
+      if (!rulesEl) { var tmp = document.createElement('div'); tmp.innerHTML = tabRules(); rulesEl = tmp.firstElementChild; }
+      if (rulesEl.parentNode !== body) { body.textContent = ''; body.appendChild(rulesEl); }
+    } else body.innerHTML = { abilities: tabAbilities, calc: tabCalc, progress: tabProgress }[currentTab]();
     body.scrollTop = keep;
     if (currentTab === 'calc') updateCalcs();
   }
@@ -829,12 +833,7 @@
   function fld(label, control, hint) { return '<label class="field">' + esc(label) + control + (hint ? '<span class="hint">' + hint + '</span>' : '') + '</label>'; }
 
   /** Облегчённый режим: выбор пользователя; если не выбирал — включаем сами на устройствах с ≤ 2 ГБ памяти. */
-  function liteOn() {
-    var v = null; try { v = localStorage.getItem('rp-lite'); } catch (e) { /* ок */ }
-    if (v === '1') return true; if (v === '0') return false;
-    return !!(navigator.deviceMemory && navigator.deviceMemory <= 2);
-  }
-  if (liteOn()) document.documentElement.classList.add('lite');
+  function liteOn() { return window.RPLite(); }   // index.html: нужен до загрузки стилей и 3D
   /** Вкладки формы: общая информация, способности, бафы и дебафы. */
   var edTab = 'general';
   function showEdTab() {
@@ -1620,6 +1619,24 @@ function allocEditor(a, base, i) {
     });
   }
 
+  /** Открыто любое окно (.modal) — 3D-сцена и бесконечные анимации под ним на паузе. */
+  function watchModals() {
+    function sync() {
+      var open = !!document.querySelector('.modal:not([hidden])');
+      document.body.classList.toggle('modal-open', open);
+      if (figure && figure.setPaused) figure.setPaused(open);
+    }
+    if (!window.MutationObserver) return;
+    var mo = new MutationObserver(function (recs) {
+      recs.forEach(function (r) { Array.prototype.forEach.call(r.addedNodes || [], watch); });   // «Отзыв» и приветствие создаются на лету
+      sync();
+    });
+    function watch(el) { if (el.classList && el.classList.contains('modal')) mo.observe(el, { attributes: true, attributeFilter: ['hidden'] }); }
+    mo.observe(document.body, { childList: true });
+    $$('.modal').forEach(watch);
+    sync();
+  }
+
   /* ================= старт ================= */
 
   function start() {
@@ -1634,6 +1651,7 @@ function allocEditor(a, base, i) {
     bind();
     bindEditor();
     figure = window.RPFigure ? window.RPFigure.init({ canvas: $('#figureCanvas'), fallback: $('#figureFallback'), stage: $('#stage'), lite: liteOn() }) : null;
+    watchModals();
 
     var ready = Remote ? Remote.init().catch(function (e) { console.warn('Supabase: не удалось восстановить вход', e); }) : Promise.resolve();
     ready.then(function () {

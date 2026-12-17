@@ -62,9 +62,7 @@ button, select, input { font: inherit; color: inherit; }
   background-size: 48px 48px;
   transform: perspective(900px) rotateX(62deg) translateY(30%);
   mask-image: radial-gradient(closest-side at 50% 40%, #000 30%, transparent 85%);
-  animation: grid-drift 40s linear infinite;
 }
-@keyframes grid-drift { to { background-position: 0 480px, 0 0; } }
 .bg-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 50%, rgba(5, 2, 10, .85) 100%); }
 
 /* ---------- сетка ---------- */
@@ -95,11 +93,10 @@ button, select, input { font: inherit; color: inherit; }
 /* ---------- панели ---------- */
 .panel {
   position: relative;
+  /* без backdrop-filter: размытие пересчитывалось каждый кадр, а фон под панелями почти однотонный */
   background: linear-gradient(160deg, var(--panel-2), var(--panel) 60%);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  backdrop-filter: blur(14px) saturate(130%);
-  -webkit-backdrop-filter: blur(14px) saturate(130%);
   box-shadow: 0 10px 40px rgba(5, 2, 12, .55), inset 0 1px 0 rgba(233, 213, 255, .06);
   padding: 16px;
   animation: panel-in .7s cubic-bezier(.2, .8, .2, 1) both;
@@ -236,13 +233,14 @@ input[type=range] { accent-color: var(--a2); width: 100%; }
 .stat-bar { margin-top: 8px; height: 6px; border-radius: 99px; background: rgba(11, 6, 20, .8); position: relative; overflow: hidden; }
 .stat-bar .fill, .stat-bar .ghost { position: absolute; inset: 0 auto 0 0; border-radius: inherit; transition: width .9s cubic-bezier(.2, .8, .2, 1); }
 .stat-bar .ghost { background: rgba(192, 132, 252, .25); }
-.stat-bar .fill { background: linear-gradient(90deg, var(--a1), var(--a2) 60%, var(--a4)); box-shadow: 0 0 10px var(--a2); }
+.stat-bar .fill { overflow: hidden; background: linear-gradient(90deg, var(--a1), var(--a2) 60%, var(--a4)); box-shadow: 0 0 10px var(--a2); }
 .stat-bar .fill::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  /* блик двигается через transform — без перерисовки полосы на каждом кадре */
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 40%;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent);
-  background-size: 40% 100%; background-repeat: no-repeat; animation: shimmer 2.8s ease-in-out infinite;
+  animation: shimmer 2.8s ease-in-out infinite;
 }
-@keyframes shimmer { 0% { background-position: -60% 0; } 100% { background-position: 160% 0; } }
+@keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
 .stat-note { margin-top: 6px; font-size: 11px; color: var(--text-3); display: flex; flex-wrap: wrap; gap: 6px; }
 .tag { padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); font-size: 10.5px; color: var(--a4); background: rgba(124, 58, 237, .15); }
 .tag.hot { border-color: rgba(232, 121, 249, .5); color: var(--hot); background: rgba(232, 121, 249, .08); }
@@ -303,7 +301,7 @@ input[type=range] { accent-color: var(--a2); width: 100%; }
 .stage-plate {
   position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 999px;
-  border: 1px solid var(--line-strong); background: rgba(11, 6, 20, .6); backdrop-filter: blur(8px);
+  border: 1px solid var(--line-strong); background: rgba(11, 6, 20, .78);
   font-family: var(--f-num); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--a4);
   box-shadow: var(--glow); white-space: nowrap;
 }
@@ -400,7 +398,7 @@ input[type=range] { accent-color: var(--a2); width: 100%; }
 .dock { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .dock button {
   display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: var(--r-md); cursor: pointer;
-  border: 1px solid var(--line); background: rgba(26, 16, 51, .7); backdrop-filter: blur(10px);
+  border: 1px solid var(--line); background: rgba(26, 16, 51, .78);
   font-family: var(--f-num); font-weight: 600; font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2);
   transition: all .25s;
 }
@@ -412,6 +410,8 @@ input[type=range] { accent-color: var(--a2); width: 100%; }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(5, 2, 12, .72); backdrop-filter: blur(6px); animation: fade .3s both; }
 .modal-box { position: relative; min-width: 0; width: min(1040px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; padding: 0; animation: modal-in .4s cubic-bezier(.2, .9, .2, 1) both; background: linear-gradient(160deg, rgba(36, 20, 71, .92), rgba(18, 10, 34, .95)); }
 @keyframes fade { from { opacity: 0; } }
+/* под открытым окном бесконечные анимации стоят (класс ставит app.js → watchModals) */
+.modal-open .stat-bar .fill::after, .modal-open .stage-beam, .modal-open .limit-zone[data-level], .modal-open .css-card { animation-play-state: paused; }
 @keyframes modal-in { from { opacity: 0; transform: translateY(20px) scale(.98); } }
 .modal-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .modal-tabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
@@ -1263,6 +1263,8 @@ body.is-capturing { cursor: progress; }
   .rc-b, .rc-h { padding-left: 11px; padding-right: 11px; }
 }
 .lite .rc:hover { box-shadow: none; }
+/* телефоны и планшеты: карточки правил за краем экрана не раскладываются, пока до них не долистали */
+@media (max-width: 900px) { .rules2 .rc { content-visibility: auto; contain-intrinsic-size: auto 420px; } }
 
 .rgrid > *, .rsplit > *, .rc-b > *, .rkv-r > * { min-width: 0; }
 .rc-b { overflow-wrap: anywhere; }

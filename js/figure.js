@@ -3,10 +3,12 @@
  * Three.js (UMD, r149) из CDN: вращающаяся карточка с артом (хромированная рамка,
  * голографический блик), многоступенчатый пьедестал со светящимися кольцами,
  * парящие зеркальные осколки, частицы и луч света.
- * Без Three.js/WebGL — CSS-карточка (fallback).
+ * Three.js догружается после старта сайта (RP_LIBS.three); до этого init() копит состояние.
+ * Без Three.js/WebGL и в облегчённом режиме — CSS-карточка (fallback).
+ * Экономия: под открытым окном сцена стоит, в покое 30 кадров/с, при вращении, перевороте и смене режима — 60.
  *
  *   RPFigure.init({ canvas, fallback, stage }) -> { setState({ mode, limitLevel }), setCard({ name, attribute, style, level, art }),
- *                                                   ready() -> Promise, snapshot({ width, height, ratio, draw(canvas, ratio) }) | null, webgl }
+ *                                                   setPaused(bool), ready() -> Promise, snapshot({ width, height, ratio, draw(canvas, ratio) }) | null, webgl }
  */
 (function (root) {
   'use strict';
@@ -435,6 +437,7 @@
           old.dispose();
         } else frontTex.needsUpdate = true;
         paintBack(backCv, cardData); backTex.needsUpdate = true;
+        invalidate();
       });
       return painted;
     }
@@ -487,7 +490,7 @@
 
     /* управление */
     var rotY = 0, rotTarget = 0, tilt = 0, tiltTarget = 0, dragging = false, lastX = 0, lastY = 0, idle = 10, vel = 0, hold = false, downX = 0, downY = 0, downT = 0;
-    canvas.addEventListener('pointerdown', function (e) { dragging = true; lastX = downX = e.clientX; lastY = downY = e.clientY; downT = Date.now(); idle = 0; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointerdown', function (e) { dragging = true; lastX = downX = e.clientX; lastY = downY = e.clientY; downT = Date.now(); idle = 0; canvas.setPointerCapture(e.pointerId); invalidate(); });
     canvas.addEventListener('pointermove', function (e) {
       if (!dragging) return;
       var dx = e.clientX - lastX, dy = e.clientY - lastY; lastX = e.clientX; lastY = e.clientY;
@@ -495,11 +498,11 @@
       if (Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY) > 6) hold = false;
       tiltTarget = Math.max(-0.25, Math.min(0.35, tiltTarget + dy * 0.003));
     });
-    function end() { dragging = false; idle = 0; }
+    function end() { dragging = false; idle = 0; invalidate(); }
     /* нажатие (без перетаскивания) переворачивает карточку: лицо ↔ профиль; карточка замирает, пока её не потянут */
     function flip() {
       var face = Math.round(rotTarget / Math.PI) * Math.PI;
-      rotTarget = face + Math.PI; vel = 0; tiltTarget = 0; hold = true; idle = 0;
+      rotTarget = face + Math.PI; vel = 0; tiltTarget = 0; hold = true; idle = 0; invalidate();
     }
     canvas.addEventListener('pointerup', function (e) {
       var tap = Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY) < 6 && Date.now() - downT < 450;
@@ -517,20 +520,33 @@
       camera.position.set(0, 3.2, 12.2 * Math.max(1, 0.9 / camera.aspect));
       camera.lookAt(camTarget);
       camera.updateProjectionMatrix();
+      // смена размера очищает холст: рисуем сразу, иначе сцена мигнёт (а на паузе осталась бы пустой)
+      if (started) { camera.position.y = 3.2 + tilt * 6; camera.lookAt(camTarget); renderer.render(scene, camera); }
     }
+    var started = false;
     if (root.ResizeObserver) new ResizeObserver(resize).observe(stage); else root.addEventListener('resize', resize);
     resize();
 
     var state = { mode: 'base', limitLevel: 0 }, energy = 0, energyTarget = 0;
-    function setState(s) { Object.assign(state, s); energyTarget = state.mode === 'active' ? 1 : state.mode === 'passive' ? 0.45 : 0; }
+    function setState(s) { Object.assign(state, s); energyTarget = state.mode === 'active' ? 1 : state.mode === 'passive' ? 0.45 : 0; invalidate(); }
 
-    var visible = true;
-    if (root.IntersectionObserver) new IntersectionObserver(function (en) { visible = en[0].isIntersecting; }).observe(stage);
+    /* цикл кадров: идёт, только пока есть что показывать */
+    var FAST_MS = 12, CALM_MS = 26; // минимальный шаг кадра: ~60 к/с при действиях и ~30 к/с в покое (с запасом на дрожание таймера)
+    var visible = true, paused = false, raf = 0, dirty = true, lastT = 0, t = 0;
+    function schedule() { if (!raf) raf = requestAnimationFrame(frame); }
+    /** Что-то изменилось — нарисовать кадр, даже если сцена на паузе. */
+    function invalidate() { dirty = true; schedule(); }
+    function setPaused(v) { paused = !!v; if (!paused) invalidate(); }
+    function busyNow() { return dragging || idle < 1.5 || Math.abs(energyTarget - energy) > 0.01 || Math.abs(tiltTarget - tilt) > 0.002; }
+    if (root.IntersectionObserver) new IntersectionObserver(function (en) { visible = en[en.length - 1].isIntersecting; if (visible) invalidate(); }).observe(stage);
     var clock = new THREE.Clock();
-    function frame() {
-      requestAnimationFrame(frame);
-      if (!visible || document.hidden) { clock.getDelta(); return; }
-      var dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, motion = reduceMotion ? 0 : 1;
+    function frame(now) {
+      raf = 0;
+      if (!visible || (paused && !dirty)) return;
+      if (!dirty && now - lastT < (busyNow() ? FAST_MS : CALM_MS)) { schedule(); return; }
+      lastT = now; dirty = false;
+      var dt = Math.min(clock.getDelta(), 0.05), motion = reduceMotion ? 0 : 1;
+      t += dt * motion;
       energy += (energyTarget - energy) * Math.min(1, dt * 2.5);
       idle += dt;
       if (!dragging) {
@@ -583,8 +599,12 @@
       beamMat.uniforms.uStrength.value = 0.18 + energy * 0.08;
 
       renderer.render(scene, camera);
+      // «уменьшение движения»: сцена неподвижна, пока её не трогают, — новые кадры не нужны
+      if (paused || (reduceMotion && !busyNow() && Math.abs(rotTarget - rotY) < 0.001)) return;
+      schedule();
     }
-    frame();
+    started = true;
+    invalidate();
 
     /**
      * Кадр для скриншота: рендерер временно получает экспортный размер (width×height CSS px × ratio),
@@ -616,8 +636,7 @@
         holoMat.uniforms.uShift.value = saved.shift;
         renderer.setPixelRatio(prevRatio);
         resize();
-        camera.position.y = 3.2 + tilt * 6; camera.lookAt(camTarget);
-        renderer.render(scene, camera);
+        invalidate();
       }
       return ratio;
     }
@@ -625,7 +644,8 @@
     return {
       setState: setState,
       setCard: function (c) { var rd = cardData.radar; cardData = c || {}; if (rd && !cardData.radar) cardData.radar = rd; repaint(); },
-      setRadar: function (d) { cardData.radar = d; painted.then(function () { paintBack(backCv, cardData); backTex.needsUpdate = true; }); },
+      setRadar: function (d) { cardData.radar = d; painted.then(function () { paintBack(backCv, cardData); backTex.needsUpdate = true; invalidate(); }); },
+      setPaused: setPaused,
       ready: function () { return painted; },
       snapshot: snapshot,
       webgl: true
@@ -645,6 +665,7 @@
     cc.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
     return {
       setState: function () {},
+      setPaused: function () {},
       setRadar: function (d) { el.querySelector('.css-radar-box').innerHTML = d && d.axes && d.axes.length ? radarSVG(d) : ''; },
       ready: function () { return Promise.resolve(); },
       snapshot: null,
@@ -658,11 +679,30 @@
     };
   }
 
+  /** Обёртка на время загрузки Three.js: запоминает последнее состояние и отдаёт его сцене (или CSS-карточке, если 3D не вышло). */
+  function initLazy(opts) {
+    var api = null, st = {}, card = null, radar = null, paused = false;
+    var lib = root.THREE ? Promise.resolve() : root.RPUtil.loadScript(root.RP_LIBS.three);
+    var loaded = lib.then(function () { api = initThree(opts); })
+      .catch(function (e) { console.warn('Three.js сцена не запустилась, используем CSS-карточку', e); api = initCSS(opts); })
+      .then(function () {
+        api.setPaused(paused); api.setState(st);
+        if (radar) api.setRadar(radar);
+        if (card) api.setCard(card);
+      });
+    return {
+      setState: function (s) { Object.assign(st, s); if (api) api.setState(s); },
+      setCard: function (c) { if (api) api.setCard(c); else card = c; },
+      setRadar: function (d) { if (api) api.setRadar(d); else radar = d; },
+      setPaused: function (v) { paused = v; if (api) api.setPaused(v); },
+      ready: function () { return loaded.then(function () { return api.ready(); }); },
+      get snapshot() { return api ? api.snapshot : null; },
+      get webgl() { return !!api && api.webgl; }
+    };
+  }
+
   function init(opts) {
-    if (!opts.lite && root.THREE && webglOK()) {
-      try { return initThree(opts); } catch (e) { console.warn('Three.js сцена не запустилась, используем CSS-карточку', e); }
-    }
-    return initCSS(opts);
+    return !opts.lite && webglOK() ? initLazy(opts) : initCSS(opts);
   }
 
   root.RPFigure = { init: init };
