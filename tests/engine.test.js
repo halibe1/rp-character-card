@@ -1015,13 +1015,19 @@ test('один источник: 100 − 50 = 50%; разные источник
 });
 test('реакция: баф делит мс, дебафф умножает', () => { near(quick({ reaction: { attribute: { buff: 100 } } }).stats.reaction.value, 100); near(quick({ reaction: { external: { debuff: 50 } } }).stats.reaction.value, 300); });
 test('сила атрибута усиливает процент атрибута, а не множитель: +100% × 2 = +200% (×3, не ×4); без процентов атрибута ничего не меняет', () => {
-  near(quick({ punch: { attribute: { buff: 100 } } }, { buff: 100 }).stats.punch.value, 3000); near(quick({}, { buff: 100 }).stats.punch.value, 1000);
-  near(quick({ punch: { trait: { buff: 100 } } }, { buff: 100 }).stats.punch.value, 2000); near(quick({ punch: { attribute: { buff: 100 } } }, { debuff: 100 }).stats.punch.value, 1500);
-  const c = quick({ punch: { attribute: { buff: 100 } } }, { buff: 900 }); near(c.boost.factor, 3.5); assert.ok(c.boost.capped); near(c.stats.punch.value, 4500);
+  near(quick({ punch: { attribute: { buff: 100 } } }, { attribute: { buff: 100 } }).stats.punch.value, 3000); near(quick({}, { attribute: { buff: 100 }, style: { buff: 100 } }).stats.punch.value, 1000);
+  near(quick({ punch: { trait: { buff: 100 } } }, { attribute: { buff: 100 } }).stats.punch.value, 2000); near(quick({ punch: { attribute: { buff: 100 } } }, { attribute: { debuff: 100 } }).stats.punch.value, 1500);
+  const c = quick({ punch: { attribute: { buff: 100 } } }, { attribute: { buff: 900 } }); near(c.boost.attribute.factor, 3.5); assert.ok(c.boost.attribute.capped); near(c.boost.style.factor, 1); near(c.stats.punch.value, 4500);
+});
+test('сила боевого искусства усиливает проценты стиля так же и не трогает атрибут', () => {
+  const p = { punch: { style: { buff: 100 }, attribute: { buff: 100 } }, reaction: { style: { buff: 50 } } };
+  near(quick(p, { style: { buff: 100 } }).stats.punch.value, 1000 * 3 * 2); near(quick(p, { style: { buff: 100 } }).stats.reaction.value, 100);
+  near(quick(p, { style: { buff: 50 }, attribute: { buff: 100 } }).stats.punch.value, 1000 * 2.5 * 3); near(quick(p, { style: { debuff: 100 } }).stats.punch.value, 1000 * 1.5 * 2);
+  const c = quick(p, { style: { buff: 900 } }); near(c.boost.style.factor, 3.5); assert.ok(c.boost.style.capped); near(c.stats.punch.value, 1000 * 4.5 * 2);
 });
 test('считает так же, как карточка персонажа', () => {
-  const c = { stats: { punch: 1200, lift: 300, speed: 45, reaction: 180, stamina: 100 }, attribute: {}, buffs: [['punch', 'attribute', 'buff', 80], ['punch', 'attribute', 'debuff', 20], ['punch', 'artifact', 'buff', 60], ['reaction', 'trait', 'buff', 30], ['speed', 'external', 'debuff', 25], ['attrPower', 'artifact', 'buff', 40]].map(b => ({ stat: b[0], source: b[1], type: b[2], percent: b[3], mode: 'active' })) };
-  const q = quick({ punch: { attribute: { buff: 80, debuff: 20 }, artifact: { buff: 60 } }, reaction: { trait: { buff: 30 } }, speed: { external: { debuff: 25 } } }, { buff: 40 }, c.stats), r = run(c, 'active');
+  const c = { stats: { punch: 1200, lift: 300, speed: 45, reaction: 180, stamina: 100 }, attribute: {}, buffs: [['punch', 'attribute', 'buff', 80], ['punch', 'attribute', 'debuff', 20], ['punch', 'artifact', 'buff', 60], ['reaction', 'trait', 'buff', 30], ['speed', 'external', 'debuff', 25], ['punch', 'style', 'buff', 70], ['attrPower', 'artifact', 'buff', 40], ['artPower', 'artifact', 'buff', 60]].map(b => ({ stat: b[0], source: b[1], type: b[2], percent: b[3], mode: 'active' })) };
+  const q = quick({ punch: { attribute: { buff: 80, debuff: 20 }, artifact: { buff: 60 }, style: { buff: 70 } }, reaction: { trait: { buff: 30 } }, speed: { external: { debuff: 25 } } }, { attribute: { buff: 40 }, style: { buff: 60 } }, c.stats), r = run(c, 'active');
   E.PHYS.forEach(s => near(q.stats[s].value, r.stats[s].value));
 });
 test('поле процентов: сумма, запятая, знак %, минус; непонятное — null', () => {

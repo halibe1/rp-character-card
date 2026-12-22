@@ -75,6 +75,9 @@
     return 1 + percents.reduce(function (s, p) { return s + p; }, 0) / 100;
   }
 
+  /** Какая сила усиливает проценты источника. */
+  var POWER_OF_SOURCE = { attribute: 'attrPower', style: 'artPower' };
+
   /**
    * Цепочка одного показателя: база × множитель каждого источника (по одному звену на источник).
    *   Один источник — бафы минус дебаффы: +100% и −50% → +50% → ×1,5; если в минусе, звено делит (−50% → ÷1,5).
@@ -222,7 +225,6 @@
     /* сила атрибута / боевого искусства усиливает величину бафов своего источника:
        бафф атрибута +100% при силе атрибута +200% (множитель ×3) станет +300%;
        +40% силы → 140%; дебафф ×1.5 силы → 100% ÷ 1.5 = 66.7%. Работает аспект «мощность» (и «все»). */
-    var POWER_OF_SOURCE = { attribute: 'attrPower', style: 'artPower' };
     var pf = {};
     Object.keys(POWER_OF_SOURCE).forEach(function (src) {
       var k = POWER_OF_SOURCE[src], def = rules.modifiers[k];
@@ -1112,8 +1114,8 @@
   }
   /**
    * Статы по голой базе и процентам, без персонажа. Считает compute(), поэтому правила те же, что у карточки:
-   * внутри источника баф − дебафф, между источниками множители; сила атрибута усиливает проценты атрибута, а не его множитель.
-   *   input = { base: { punch … }, boost: { buff, debuff }, percents: { punch: { trait: { buff, debuff } … } } }
+   * внутри источника баф − дебафф, между источниками множители; сила атрибута и сила БИ усиливают проценты своего источника, а не его множитель.
+   *   input = { base: { punch … }, boost: { attribute: { buff, debuff }, style: { … } }, percents: { punch: { trait: { buff, debuff } … } } }
    */
   function quickStats(input, rules) {
     var buffs = [];
@@ -1123,11 +1125,15 @@
       if (b > 0) buffs.push({ stat: stat, source: source, mode: 'active', type: 'buff', percent: b });
       if (d > 0) buffs.push({ stat: stat, source: source, mode: 'active', type: 'debuff', percent: d });
     }
-    add('attrPower', 'external', input.boost);
+    Object.keys(POWER_OF_SOURCE).forEach(function (src) { add(POWER_OF_SOURCE[src], 'external', (input.boost || {})[src]); });
     PHYS.forEach(function (s) { QUICK_SOURCES.forEach(function (src) { add(s, src, ((input.percents || {})[s] || {})[src]); }); });
-    var r = compute({ stats: input.base || {}, buffs: buffs }, rules, { mode: 'active' }), pw = r.derived.mods.attrPower.scopes.power, out = {};
+    var r = compute({ stats: input.base || {}, buffs: buffs }, rules, { mode: 'active' }), out = {}, boost = {};
     PHYS.forEach(function (s) { var cn = r.stats[s].chain; out[s] = { base: cn.base, value: cn.value, steps: cn.steps }; });
-    return { stats: out, boost: { factor: pw.value / rules.modifiers.attrPower.base, capped: pw.capped ? pw.capped.hit : null } };
+    Object.keys(POWER_OF_SOURCE).forEach(function (src) {
+      var k = POWER_OF_SOURCE[src], pw = r.derived.mods[k].scopes.power;
+      boost[src] = { factor: pw.value / rules.modifiers[k].base, capped: pw.capped ? pw.capped.hit : null };
+    });
+    return { stats: out, boost: boost };
   }
 
   var api = {

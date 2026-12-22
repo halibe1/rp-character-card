@@ -14,6 +14,9 @@
   var NAMES = { attribute: 'Атрибут', trait: 'Трейты', style: 'Стиль', artifact: 'Артефакты', external: 'Внешний' };
   var HINTS = { external: 'саппорты, чужие способности и дебафы врагов' };
 
+  /** Общие усиления: чьи проценты растут у всех статов. */
+  var BOOSTS = [['attribute', 'Сила атрибута', 'с силой атрибута'], ['style', 'Сила боевого искусства', 'с силой БИ']];
+
   /** Один расчёт: что вписано в поля, как есть (текстом). v — ключ поля → текст. */
   function blank() { var v = {}; STATS.forEach(function (s) { v[s + '.base'] = String(RULES.startStats[s]); }); return v; }
   var pages = [blank(), blank()], cur = 0;
@@ -34,8 +37,10 @@
       '<button type="button" class="mini-btn accent" data-qact="copy">Скопировать проценты → в расчёт ' + other + '</button>' +
       '<button type="button" class="mini-btn" data-qact="zero">Убрать проценты</button><button type="button" class="mini-btn" data-qact="reset">Сбросить всё</button></div>' +
       '<p class="qc-note">Впиши базу и проценты: +150% это 150. Несколько бонусов одного источника складывай прямо в поле: 40+60. Ничего не сохраняется.</p>' +
-      '<section class="calc qc-boost"><h3>Сила атрибута</h3><div class="sub">Усиливает проценты в строке «Атрибут» у всех статов: атрибут +100% при силе +50% станет +150%.</div>' +
-      head('') + row('boost', 'Усиление', 'Сила атрибута') + '<div class="qc-cap" data-qcap></div></section>' +
+      '<div class="qc-grid">' + BOOSTS.map(function (b) {
+        return '<section class="calc qc-boost"><h3>' + b[1] + '</h3><div class="sub">Усиливает строку «' + NAMES[b[0]] + '» у всех статов: +100% при силе +50% станет +150%.</div>' +
+          head('') + row('boost.' + b[0], 'Усиление', b[1]) + '<div class="qc-cap" data-qcap="' + b[0] + '"></div></section>';
+      }).join('') + '</div>' +
       '<div class="qc-grid">' + STATS.map(function (s) {
         var d = RULES.stats[s];
         return '<section class="calc qc-card"><div class="qc-top"><div><h3>' + esc(d.label) + '</h3><label class="qc-base">База, ' + esc(d.unit) + field(s + '.base', d.label + ': база, ' + d.unit) + '</label></div>' +
@@ -51,7 +56,8 @@
     var v = pages[cur], bad = {}, root = $('.qc');
     if (!root) return;
     function get(k) { var x = E.sumPercents(v[k]); if (x === null) { bad[k] = 1; return 0; } return x; }
-    var input = { base: {}, boost: { buff: get('boost.buff'), debuff: get('boost.debuff') }, percents: {} };
+    var input = { base: {}, boost: {}, percents: {} };
+    BOOSTS.forEach(function (b) { input.boost[b[0]] = { buff: get('boost.' + b[0] + '.buff'), debuff: get('boost.' + b[0] + '.debuff') }; });
     STATS.forEach(function (s) {
       input.base[s] = Math.max(0, get(s + '.base')); input.percents[s] = {};
       SOURCES.forEach(function (src) { input.percents[s][src] = { buff: get(s + '.' + src + '.buff'), debuff: get(s + '.' + src + '.debuff') }; });
@@ -59,8 +65,11 @@
     var r = E.quickStats(input, RULES);
     $$('[data-q]', root).forEach(function (i) { i.setAttribute('aria-invalid', bad[i.getAttribute('data-q')] ? 'true' : 'false'); });
     function show(key, op, f) { var el = $('[data-qk="' + key + '"]', root); el.textContent = f === 1 ? '—' : op + fmt(f, 3); el.className = 'qc-k' + (f === 1 ? '' : ' on'); }
-    show('boost', r.boost.factor < 1 ? '÷' : '×', r.boost.factor < 1 ? 1 / r.boost.factor : r.boost.factor);
-    $('[data-qcap]', root).textContent = r.boost.capped ? 'Сработал лимит статусов: ' + r.boost.capped.join(', ') + '.' : '';
+    BOOSTS.forEach(function (b) {
+      var x = r.boost[b[0]];
+      show('boost.' + b[0], x.factor < 1 ? '÷' : '×', x.factor < 1 ? 1 / x.factor : x.factor);
+      $('[data-qcap="' + b[0] + '"]', root).textContent = x.capped ? 'Сработал лимит статусов: ' + x.capped.join(', ') + '.' : '';
+    });
     STATS.forEach(function (s) {
       var st = r.stats[s], d = RULES.stats[s], by = {};
       st.steps.forEach(function (g) { by[g.source] = g; });
@@ -71,7 +80,7 @@
       var parts = st.steps.filter(function (g) { return g.factor !== 1; }).map(function (g) {
         var why = NAMES[g.source].toLowerCase() + ' ' + signed(g.percent);
         if (g.mixed) why += ': ' + fmt(g.buffPercent, 2) + ' − ' + fmt(g.debuffPercent, 2);
-        if (g.source === 'attribute' && r.boost.factor !== 1) why += ', с силой атрибута';
+        BOOSTS.forEach(function (b) { if (g.source === b[0] && r.boost[b[0]].factor !== 1) why += ', ' + b[2]; });
         return g.op + ' ' + fmt(g.factor, 3) + ' (' + why + ')';
       });
       $('[data-qf="' + s + '"]', root).textContent = parts.length ? fmt(st.base, 2) + ' ' + parts.join(' ') + ' = ' + fmt(st.value, 2) + ' ' + d.unit : 'Впиши проценты, здесь появится формула.';
