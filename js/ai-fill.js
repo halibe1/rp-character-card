@@ -10,7 +10,7 @@
   var U = window.RPUtil, $ = U.$, $$ = U.$$, esc = U.esc, AI = window.RPAiImport;
   var KEY_A = 'rp-ai-anketa', KEY_R = 'rp-ai-answer';   // на телефоне вкладка может перезагрузиться, пока игрок в чате
   var CHATS = [['ChatGPT', 'https://chatgpt.com/'], ['Claude', 'https://claude.ai/new'], ['Gemini', 'https://gemini.google.com/app'], ['DeepSeek', 'https://chat.deepseek.com/']];
-  var ctx = null, el = null, result = null, lastFocus = null, timer = null;
+  var ctx = null, el = null, result = null, fixText = '', lastFocus = null, timer = null;
 
   function load(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function save(k, v) { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { /* ок */ } }
@@ -29,7 +29,7 @@
         '<label class="sr-only" for="aiAnketa">Текст анкеты</label><textarea id="aiAnketa" rows="5" placeholder="Вставь сюда текст анкеты целиком: статы, атрибут, способности, трейты, стиль боя…"></textarea>' +
         '<div class="ai-row"><button type="button" class="mini-btn accent big" id="aiCopy">Скопировать запрос</button><span class="ai-ok" id="aiCopied" role="status" aria-live="polite"></span></div>' +
         '<p class="ai-hint">Анкета в файле или на скриншотах? Оставь поле пустым, скопируй запрос и приложи файл прямо в чате.</p>' +
-        '<details class="ai-more" id="aiPromptBox"><summary>Посмотреть запрос</summary><textarea id="aiPrompt" rows="8" readonly aria-label="Текст запроса"></textarea></details>') +
+        '<details class="ai-more" id="aiPromptBox"><summary>Посмотреть запрос</summary><p class="ai-hint">Запрос на английском: так нейросети точнее следуют правилам. Имя, описания и названия останутся на языке анкеты.</p><textarea id="aiPrompt" rows="8" readonly aria-label="Текст запроса"></textarea></details>') +
       step(2, 'Отправь запрос нейросети',
         '<p class="ai-hint">Открой любой чат, вставь запрос и отправь. Запрос длинный, так и надо: в нём правила сервера и формат сайта.</p>' +
         '<div class="ai-row">' + CHATS.map(function (c) { return '<a class="mini-btn" href="' + c[1] + '" target="_blank" rel="noopener noreferrer">' + c[0] + ' ↗</a>'; }).join('') + '</div>' +
@@ -82,19 +82,30 @@
   function plural(n, one, few, many) { var a = n % 10, b = n % 100; return n + ' ' + (a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many); }
   function list(title, items, cls) { return items.length ? '<div class="ai-list ' + cls + '"><b>' + title + '</b><ul>' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : ''; }
 
+  /** Кнопка «скопировать замечания»: игрок отправляет их в тот же чат и вставляет исправленный ответ. */
+  function fixRow(problems) {
+    fixText = problems.length ? AI.fixPrompt(problems) : '';
+    return fixText ? '<div class="ai-row"><button type="button" class="mini-btn" id="aiFix">Скопировать замечания для ИИ</button><span class="ai-hint" id="aiFixed" role="status" aria-live="polite">Отправь их в тот же чат и вставь сюда новый ответ.</span></div>' : '';
+  }
+  function copyFix() {
+    var out = $('#aiFixed', el);
+    copyText(fixText).then(function () { out.textContent = '✓ Скопировано. Отправь в тот же чат и вставь сюда новый ответ.'; $('#aiFix', el).focus(); })
+      .catch(function () { out.textContent = 'Браузер не дал скопировать. Перепиши замечания в чат сам.'; });
+  }
+
   function check() {
     var box = $('#aiResult', el), text = $('#aiAnswer', el).value;
-    result = null;
+    result = null; fixText = '';
     if (!text.trim()) { box.innerHTML = ''; return; }
     try { result = AI.convert(AI.parse(text), ctx.rules, $('#aiAnketa', el).value); }
-    catch (e) { box.innerHTML = '<div class="ai-res err">' + esc(e.message) + '</div>'; return; }
+    catch (e) { box.innerHTML = '<div class="ai-res err">' + esc(e.message) + (e.ask ? fixRow([e.ask]) : '') + '</div>'; return; }
     var c = result.character, cur = ctx.current, S = ctx.rules.stats;
     var stats = Object.keys(c.stats).map(function (k) { return '<span class="tag">' + esc(S[k].label) + ' <b>' + U.fmt(c.stats[k], 1) + ' ' + esc(S[k].unit) + '</b></span>'; }).join('');
     var opt = function (v, title, sub, on) { return '<label class="ai-opt"><input type="radio" name="aiTarget" value="' + v + '"' + (on ? ' checked' : '') + '><span><b>' + title + '</b><small>' + sub + '</small></span></label>'; };
     box.innerHTML = '<div class="ai-res"><div class="ai-name">' + esc(c.name || 'Без имени') + (c.attribute.name ? ' <small>Атрибут · ' + esc(c.attribute.name) + '</small>' : '') + '</div>' +
       (stats ? '<div class="ai-tags">' + stats + '</div>' : '') +
       '<div class="ai-sum">' + [plural(c.abilities.length, 'способность', 'способности', 'способностей'), plural(c.buffs.length, 'бафф', 'бафа', 'бафов'), plural(c.traits.length, 'трейт', 'трейта', 'трейтов'), plural(c.styles.length, 'стиль боя', 'стиля боя', 'стилей боя')].join(' · ') + '</div>' +
-      list('Проверь', result.warnings, 'warn') +
+      list('Проверь', result.warnings, 'warn') + fixRow(result.warnings) +
       (result.missing.length ? '<div class="ai-list"><b>Не нашлось в анкете</b><p>' + esc(result.missing.join(', ')) + '. Впиши в форме.</p></div>' : '') +
       list('Заметки ИИ', result.notes, '') +
       (cur ? '<div class="ai-opts" role="radiogroup" aria-label="Куда записать">' +
@@ -106,6 +117,7 @@
   function onClick(e) {
     if (e.target.closest('[data-aiclose]')) { close(); return; }
     if (e.target.closest('#aiCopy')) { copy(); return; }
+    if (e.target.closest('#aiFix')) { copyFix(); return; }
     if (e.target.closest('#aiApply') && result) {
       var t = $('input[name=aiTarget]:checked', el), r = result;
       close(); save(KEY_R, ''); $('#aiAnswer', el).value = ''; $('#aiResult', el).innerHTML = '';

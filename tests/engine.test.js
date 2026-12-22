@@ -27,7 +27,52 @@ function section(t) { console.log('\n' + t); }
 function kenos(extra) { const c = clone(KENOS); c.buffs = c.buffs.concat(extra || []); return c; }
 const run = (c, mode, o) => E.compute(c, RULES, Object.assign({ mode }, o || {}));
 
-section('Формула слоёв: база × внутр.баф ÷ внутр.дебаф × внешн.баф ÷ внешн.дебаф');
+section('Формула: база × трейты × боевое искусство × артефакты × атрибут × внешний');
+const step = (r, src, layer) => r.steps.filter(s => s.source === src && (!layer || s.layer === layer))[0];
+
+test('один источник: баф 100% и дебафф 50% → +50% (×1.5), а не ×2 ÷ 1.5', () => {
+  ['attribute', 'trait', 'style', 'artifact', 'external'].forEach(source => {
+    const r = E.chain(100, [B(100, { source }), B(50, { source, type: 'debuff' })], opt);
+    near(r.value, 150, 1e-9); near(r.factor, 1.5, 1e-9);
+    assert.strictEqual(r.steps.length, 1); assert.ok(r.steps[0].mixed); near(r.steps[0].percent, 50, 1e-9);
+  });
+});
+test('один источник: порядок записи не важен, несколько строк складываются (60 + 40 − 30 − 20 = +50%)', () => {
+  near(E.chain(100, [B(30, { source: 'trait', type: 'debuff' }), B(60, { source: 'trait' }), B(20, { source: 'trait', type: 'debuff' }), B(40, { source: 'trait' })], opt).value, 150, 1e-9);
+});
+test('один источник: поровну → ровно ×1; дебафф больше → звено делит (50 − 150 = −100% → ÷2)', () => {
+  assert.strictEqual(E.chain(100, [B(70, { source: 'trait' }), B(70, { source: 'trait', type: 'debuff' })], opt).value, 100);
+  const r = E.chain(100, [B(50, { source: 'trait' }), B(150, { source: 'trait', type: 'debuff' })], opt);
+  near(r.value, 50, 1e-9); assert.strictEqual(r.steps[0].kind, 'debuff'); assert.strictEqual(r.steps[0].op, '÷');
+});
+test('разные источники: баф атрибута 100% и дебафф трейта 50% → ×2 ÷ 1.5 = 133.3', () => {
+  near(E.chain(100, [B(100, { source: 'attribute' }), B(50, { source: 'trait', type: 'debuff' })], opt).value, 133.333, 0.001);
+});
+test('свой атрибут и чужой атрибут (внешний слой) — разные источники', () => {
+  near(E.chain(100, [B(100, { source: 'attribute' }), B(50, { source: 'attribute', layer: 'external', type: 'debuff' })], opt).value, 133.333, 0.001);
+});
+test('реакция: один источник +100% и −50% → 300 ÷ 1.5 = 200 мс; −100% → 600 мс', () => {
+  near(E.chain(300, [B(100, { source: 'trait' }), B(50, { source: 'trait', type: 'debuff' })], { stacking: 'additive', lowerBetter: true }).value, 200, 1e-9);
+  near(E.chain(300, [B(50, { source: 'trait' }), B(150, { source: 'trait', type: 'debuff' })], { stacking: 'additive', lowerBetter: true }).value, 600, 1e-9);
+});
+test('порядок звеньев как в формуле: трейты, стиль, артефакты, атрибут, внешний', () => {
+  const r = E.chain(100, ['external', 'attribute', 'artifact', 'style', 'trait'].map(source => B(100, { source })), opt);
+  assert.deepStrictEqual(r.steps.map(s => s.source), ['trait', 'style', 'artifact', 'attribute', 'external']);
+  near(r.value, 3200, 1e-9);
+});
+test('в расчёте персонажа: дебафф атрибута вычитается, трейта — делит; «все статы» и стат одного источника складываются', () => {
+  const T = (percent, source, type, stat) => ({ stat: stat || 'punch', mode: 'passive', percent, source, type });
+  near(run(kenos([T(100, 'attribute', 'buff'), T(50, 'attribute', 'debuff')]), 'passive').stats.punch.value, 1500);
+  near(run(kenos([T(100, 'attribute', 'buff'), T(50, 'trait', 'debuff')]), 'passive').stats.punch.value, 1333.33);
+  near(run(kenos([T(100, 'trait', 'buff', 'all'), T(50, 'trait', 'debuff')]), 'passive').stats.punch.value, 1500);
+  near(run(kenos([T(100, 'trait', 'buff', 'durability'), T(50, 'trait', 'debuff', 'durability')]), 'passive').derived.durability.value, 4500);
+});
+test('сила атрибута: +100% и −50% от одного источника → 150% и лимит считается уже от разницы (400 − 100 = 300% → ×4 → ×3)', () => {
+  const P = (percent, type) => ({ stat: 'attrPower', mode: 'passive', percent, source: 'attribute', type });
+  near(run(kenos([P(100, 'buff'), P(50, 'debuff')]), 'passive').derived.mods.attrPower.value, 150);
+  near(run(kenos([P(400, 'buff'), P(100, 'debuff')]), 'passive').derived.mods.attrPower.value, 300);
+  near(run(kenos([P(200, 'buff'), P(100, 'debuff')]), 'passive').derived.mods.attrPower.value, 200);
+});
 
 test('пример: (100 × 2) / 1.5 = 133.3', () => {
   const r = E.chain(100, [B(100, { layer: 'internal', type: 'buff' }), B(50, { layer: 'internal', type: 'debuff' })], opt);
@@ -44,8 +89,7 @@ test('дебафф без баффа делит значение, а не выч
 test('внутренний и внешний слои считаются независимо (×2 · ×1.5 = ×3, а не 1 + 1 + 0.5 = ×2.5)', () => {
   const r = E.chain(100, [B(100, { layer: 'internal' }), B(50, { layer: 'external' })], opt);
   near(r.value, 300, 1e-9);
-  assert.strictEqual(r.parts.internalBuff.factor, 2);
-  assert.strictEqual(r.parts.externalBuff.factor, 1.5);
+  near(r.layers.internal, 2, 1e-9); near(r.layers.external, 1.5, 1e-9);
 });
 
 test('все четыре звена: 100 × 2 ÷ 1.5 × 1.5 ÷ 2 = 100', () => {
@@ -53,14 +97,13 @@ test('все четыре звена: 100 × 2 ÷ 1.5 × 1.5 ÷ 2 = 100', () => 
     B(100, { layer: 'internal', type: 'buff' }), B(50, { layer: 'internal', type: 'debuff' }),
     B(50, { layer: 'external', type: 'buff' }),  B(100, { layer: 'external', type: 'debuff' })], opt);
   near(r.value, 100, 1e-9);
-  assert.deepStrictEqual(r.steps.map(s => s.key), ['internalBuff', 'internalDebuff', 'externalBuff', 'externalDebuff']);
+  assert.strictEqual(r.steps.length, 4);          // без источника — каждый бонус отдельно, по старой формуле
 });
 
 test('внешний дебафф не гасит внутренний баф «внутри слоя»: суммы слоёв раздельны', () => {
   const r = E.chain(100, [B(100, { layer: 'internal' }), B(100, { layer: 'external', type: 'debuff' })], opt);
   near(r.value, 100, 1e-9);                       // ×2 ÷2
-  assert.strictEqual(r.parts.internalDebuff.factor, 1);
-  assert.strictEqual(r.parts.externalBuff.factor, 1);
+  near(r.layers.internal, 2, 1e-9); near(r.layers.external, 0.5, 1e-9);
 });
 
 test('бафы одного источника складываются: +40% и +60% = ×2', () => {
@@ -133,7 +176,7 @@ test('внешний баф +100% (саппорт): значение ×2 и на
 test('артефакт (и записанный по-старому как internal) — внешний слой, может превысить предел', () => {
   const r = run(kenos([{ stat: 'punch', mode: 'active', percent: 200, layer: 'internal', source: 'artifact' }]), 'active');
   near(r.stats.punch.limitRatio, 3, 1e-9); near(r.stats.punch.value, 3000);
-  assert.strictEqual(r.stats.punch.chain.parts.externalBuff.items.length, 1);
+  assert.strictEqual(step(r.stats.punch.chain, 'artifact').layer, 'external');
 });
 test('внутренний + внешний: 1000 × 2 × 1.5 = 3000, естественный максимум 2000, нагрузка ×1.5', () => {
   const r = run(kenos([
@@ -202,14 +245,14 @@ test('баф атрибута +100%, сила атрибута +200% (×3) → �
   const r = run(kenos([atk, pw(200)]), 'passive');
   near(r.derived.powerFactors.attrPower, 3, 1e-9);
   near(r.stats.punch.value, 4000);
-  near(r.stats.punch.chain.parts.internalBuff.percent, 300, 1e-9);
+  near(step(r.stats.punch.chain, 'attribute').percent, 300, 1e-9);
 });
 test('сила атрибута +0.4 (140%): баф 100% → 140% → удар ×2.4 = 2400', () => {
   near(run(kenos([atk, pw(40)]), 'passive').stats.punch.value, 2400);
 });
 test('дебафф силы атрибута ×1.5: баф 100% ÷ 1.5 = 66.7% → удар 1666.7', () => {
   const r = run(kenos([atk, pw(50, { type: 'debuff' })]), 'passive');
-  near(r.stats.punch.chain.parts.internalBuff.percent, 66.667, 0.001);
+  near(step(r.stats.punch.chain, 'attribute').percent, 66.667, 0.001);
   near(r.stats.punch.value, 1666.67, 0.01);
 });
 test('усиливаются только бафы источника «атрибут»; трейты и внешние не трогает', () => {
@@ -237,6 +280,33 @@ test('усиленный внутренний баф не двигает пре�
   const r = run(kenos([atk, pw(200)]), 'active');
   near(r.stats.punch.limitRatio, 1, 1e-9);
 });
+section('Числа в тексте: разряды тысяч и диапазоны');
+{
+  const power = f => { const s = {}; Object.keys(RULES.scopes).forEach(k => { s[k] = { value: 100 * f }; }); return { base: 100, scopes: s }; };
+  const U = { punch: 1000, speed: 10, durability: 3000, lift: 200, reaction: 230 };
+  const show = (t, f) => E.abilityStats([{ id: 'a', name: 'n', description: t }], U, power(f), 0, RULES, 'universal')[0].segments
+    .map(s => s.text !== undefined ? s.text : s.scaled ? s.scaled.value + s.scaled.suffix : s.temp ? s.temp.value + s.temp.suffix : '?').join('');
+  const cases = [
+    ['поднимает 1 000 кг', 1, 'поднимает 1000 кг'], ['на 1 500 м', 1.5, 'на 2250 м'], ['1\u00a0000 кг', 1.5, '1500 кг'], ['1.000 кг', 1.5, '1500 кг'],
+    ['1 234 567 кг', 1, '1234567 кг'], ['1 000 → 1 500 кг', 2, '3000 кг'], ['+1 000 °C', 1.5, '1500 °C'], ['2026 100 м', 1.5, '2026 150 м'],
+    ['11.025 м', 2, '22.05 м'], ['0,5 м', 2, '1 м'], ['10–20 м', 1.5, '15–30 м'], ['10-20 км/ч', 1.5, '15-30 км/ч'], ['от 10 до 20 м', 1.5, 'от 15 до 30 м'],
+    ['с 1 000 до 2 000 м', 1.5, 'с 1500 до 3000 м'], ['уровень 2 — 10 м', 1.5, 'уровень 2 — 15 м'], ['10–20 °C', 1.5, '10–20 °C']];
+  cases.forEach(c => test('«' + c[0] + '» при силе ×' + c[1] + ' → «' + c[2] + '»', () => assert.strictEqual(show(c[0], c[1]), c[2])));
+  test('метки понимают «{сила 1 000%}» и «{~ 1 000 лучей}»', () => {
+    assert.strictEqual(E.parseAbilityText('{сила 1 000%}', RULES.abilities.stats)[0].token.num, 1000);
+    assert.strictEqual(show('{~ 1 000 лучей}', 2), '2000 лучей');
+  });
+  test('форма: у диапазона прокачивается верхнее число, «1 500 кг» читается целиком, текст переписывается верно', () => {
+    const d = 'от 1 000 до 2 000 м и 1 500 кг', it = E.scanUpgradable({ description: d }, RULES);
+    assert.deepStrictEqual(it.map(x => x.from), [2000, 1500]);
+    assert.strictEqual(E.rewriteUpgradable(d, it[0], 2000, 2300), 'от 1 000 до 2000 → 2300 м и 1 500 кг');
+  });
+  test('старые вложения AP: «1 000 кг» → «1 000 → 1150 кг», уже прокачанное число второй раз не меняется', () => {
+    const m = t => E.migrateAlloc({ description: t, alloc: { other: 100 } }, RULES).description;
+    assert.strictEqual(m('1 000 кг'), '1 000 → 1150 кг'); assert.strictEqual(m('10 → 20 кг'), '10 → 20 кг');
+  });
+}
+
 section('Способности атрибута: текст с метками, статы от статов персонажа и силы атрибута');
 
 const abil = (c, mode) => run(c, mode).derived.abilities;
@@ -786,7 +856,7 @@ section('Заполнить с ИИ: запрос и разбор ответа')
 const AI = require('../js/ai-import.js');
 const GOOD = {
   name: 'Рин', gift: 'senses', attribute: { name: 'Лёд', description: 'Холод', classification: 'influence' },
-  stats: { punch: 1200, lift: 250, speed: 40, reaction: 180, stamina: null }, weightKg: 60, awakenings: 1, ap: 300, sp: null,
+  stats: { punch: 1200, lift: 250, speed: 40, reaction: 180, stamina: null }, weightKg: 60, awakening: true, ap: 300, sp: null,
   styles: [{ name: 'Кендо', strikeType: 'slashBlade' }], traits: [{ name: 'Гений', description: '' }],
   abilities: [{ id: 'a1', parentId: null, name: 'Копьё', description: 'Сила копья {сила 50%}, дальность 15 м', pros: ['плюс'], cons: [], entryCost: 10, upkeepCost: null, ap: 100 },
     { id: 'a2', parentId: 'a1', name: 'Осколок', description: '{сила 0.5}', persona: true }],
@@ -797,8 +867,8 @@ const GOOD = {
 const conv = x => AI.convert(AI.parse(typeof x === 'string' ? x : JSON.stringify(x)), RULES);
 test('запрос содержит анкету, а все метки из него сайт понимает', () => {
   const p = AI.prompt('Меня зовут Рин', RULES);
-  assert.ok(p.includes('Меня зовут Рин')); assert.deepStrictEqual(AI.badTags(p.split('## Метки')[1].split('## Анкета')[0], RULES), []);
-  assert.ok(/приложена/.test(AI.prompt('', RULES)));
+  assert.ok(p.includes('Меня зовут Рин')); assert.deepStrictEqual(AI.badTags(p.split('# TAGS')[1].split('# CHARACTER SHEET')[0].replace(/<example_answer>[^]*<\/example_answer>/, m => JSON.parse(m.slice(16, -17)).abilities.map(a => a.description).join('\n')), RULES), []);
+  assert.ok(/attached to this message/.test(AI.prompt('', RULES)));
 });
 test('запрос перечисляет все одарённости, классификации и типы удара из rules.js', () => {
   const p = AI.prompt('', RULES);
@@ -809,7 +879,7 @@ test('множители из запроса считаются так, как �
   assert.deepStrictEqual(run(c, 'base').derived.abilities[0].lines.map(l => Math.round(l.value)), [2500, 1000, 500, 1500]);
 });
 test('хороший ответ: поля, связи способностей, группы бафов, слой артефакта', () => {
-  const r = AI.convert(AI.parse(JSON.stringify(GOOD)), RULES, 'Копьё. Сила копья +50%, дальность 15 м. Плюсы: плюс'), c = r.character;
+  const r = AI.convert(AI.parse(JSON.stringify(GOOD)), RULES, 'Рин, 60 кг. Удар 1200, подъём 250, скорость 40, реакция 180. AP 300. Копьё. Сила копья +50%, дальность 15 м. Трата 10%. AP в копье 100. Плюсы: плюс. Осколок 0.5. Режим: удар +50%, скорость +20%. Кольцо: +30%'), c = r.character;
   assert.strictEqual(c.name, 'Рин'); assert.strictEqual(c.gift, 'senses'); near(c.stats.punch, 1200); assert.ok(!('stamina' in c.stats));
   assert.deepStrictEqual(r.missing, ['стамина', 'SP']); assert.deepStrictEqual(r.warnings, []); assert.deepStrictEqual(r.notes, ['SP не указаны']);
   assert.strictEqual(c.abilities[1].parentId, c.abilities[0].id); assert.notStrictEqual(c.abilities[0].id, 'a1'); assert.strictEqual(c.abilities[1].persona, false);
@@ -852,11 +922,63 @@ test('анкеты нет или она от другого персонажа: 
   ['', 'Борис, боксёр. Бьёт кулаком очень больно, живёт в Осаке вместе с собакой.'].forEach(t => { const r = AI.convert(foxAnswer(), RULES, t); assert.strictEqual(r.character.abilities[0].pros.length, 1); assert.ok(/проверь/.test(r.warnings.join())); });
 });
 test('образец в запросе не подсказывает плюсы и минусы', () => {
-  const t = JSON.parse(AI.prompt('', RULES).split('```json')[1].split('```')[0]); assert.deepStrictEqual([t.abilities[0].pros, t.abilities[0].cons], [[], []]);
+  const t = JSON.parse(AI.prompt('', RULES).split('```json\n')[1].split('```')[0]); assert.deepStrictEqual([t.abilities[0].pros, t.abilities[0].cons], [[], []]);
 });
 test('числа текстом: «1 000 кг», «2,5», «1,000», «−40»', () => {
   near(AI.num('1 000 кг'), 1000); near(AI.num('2,5'), 2.5); near(AI.num('1,000'), 1000); near(AI.num('−40%'), -40); near(AI.num('0,250'), 0.25); assert.strictEqual(AI.num('нет'), null); assert.strictEqual(AI.num(null), null);
 });
+/* разобранный пример из запроса: сам по себе он — проверка формата, правил и сверки */
+const example = () => { const p = AI.prompt('', RULES), cut = t => p.split('<' + t + '>\n').pop().split('\n</' + t + '>')[0]; return { sheet: cut('example_sheet'), answer: JSON.parse(cut('example_answer')) }; };
+test('разобранный пример из запроса проходит разбор и сверку без единого замечания', () => {
+  const x = example(); x.answer.name = 'Другое Имя'; const r = AI.convert(AI.parse(JSON.stringify(x.answer)), RULES, x.sheet), c = r.character;
+  assert.deepStrictEqual(r.warnings, []); near(c.stats.speed, 36); near(c.stats.reaction, 210); assert.strictEqual(c.abilities[2].parentId, c.abilities[1].id);
+  assert.deepStrictEqual([c.abilities[0].pros.length, c.abilities[0].cons.length], [1, 1]);
+  c.awakenings = 0; c.stats.stamina = 100; const d = run(c, 'active').derived.abilities; near(d[1].lines[0].value, 1100 * 1.25 * 1.5); near(d[2].lines[0].value, 1100 * 1.25 * 1.5 * 0.5);   // Влияющий: свои бафы вдвое слабее, +50% → +25%
+});
+test('запрос на английском, просит не переводить анкету; в образце те же ключи, что в примере', () => {
+  const p = AI.prompt('', RULES), x = example(), t = JSON.parse(p.split('```json\n')[1].split('```')[0]); assert.ok(/DO NOT TRANSLATE/.test(p)); assert.ok(p.length < 20000);
+  ['abilities', 'buffs', 'traits', 'styles'].forEach(k => x.answer[k].forEach(o => assert.deepStrictEqual(Object.keys(o), Object.keys(t[k][0])))); assert.deepStrictEqual(Object.keys(x.answer), Object.keys(t));
+  ['Напряжение', 'Приложение'].forEach(s => assert.ok(AI.prompt(s, RULES).includes('<character_sheet>\n' + s + '\n</character_sheet>')));
+});
+test('вставлен запрос вместо ответа — понятная подсказка; весь чат целиком — берётся ответ', () => {
+  const p = AI.prompt('Рин', RULES); assert.throws(() => AI.parse(p), /запрос или пустой образец/); assert.strictEqual(AI.parse(p + '\n\nОтвет:\n' + JSON.stringify(GOOD)).name, 'Рин');
+  assert.throws(() => AI.parse('Пришли анкету'), /не увидел анкету/); assert.ok(/complete character JSON/.test((() => { try { AI.parse('привет'); } catch (e) { return e.ask; } })()));
+});
+test('огрехи записи: 1 000 без кавычек, 2,5, единицы, True/None, /* */, пропущенная запятая, экранированная разметка', () => {
+  const c = conv('{"name": "Рин", /* имя */ "stats": {"punch": 1 000, "lift": 250 кг, "speed": 2,5, "reaction": None}\n "abilities": [{"name": "А", "description": "он сказал "да", и ушёл: \\*всё\\*", "fixedCost": True, "entryCost": -20}], "ap": +300}').character;
+  near(c.stats.punch, 1000); near(c.stats.lift, 250); near(c.stats.speed, 2.5); assert.ok(!('reaction' in c.stats)); near(c.ap, 300);
+  assert.strictEqual(c.abilities[0].description, 'он сказал "да", и ушёл: *всё*'); assert.strictEqual(c.abilities[0].fixedCost, true); near(c.abilities[0].entryCost, 20);
+});
+test('единицы и множители строкой переводятся: 10 м/с, 0,2 с, 1,5 т, x1.5, ÷1.5; несколько статов в одном бафе', () => {
+  const r = conv({ name: 'X', stats: { punch: '1,5 т', lift: '1.000 кг', speed: '10 м/с', reaction: '0,2 с' }, buffs: [{ label: 'А', stat: ['punch', 'speed'], percent: 'x1.5' }, { label: 'Б', stat: 'reaction', percent: '÷1.5' }, { label: 'А', stat: 'punch', percent: 50 }] }), c = r.character;
+  near(c.stats.punch, 1500); near(c.stats.lift, 1000); near(c.stats.speed, 36); near(c.stats.reaction, 200);
+  assert.deepStrictEqual(c.buffs.map(b => [b.stat, b.type, b.percent]), [['punch', 'buff', 50], ['speed', 'buff', 50], ['reaction', 'debuff', 50]]); assert.ok(/дважды/.test(r.warnings.join()));
+});
+test('метка без знака: {сила 0.7} у основной способности — ×0,7, а не +0,7%; у подспособности — доля; кубик и бафы не трогаем', () => {
+  const a = conv({ name: 'X', abilities: [{ id: '1', name: 'А', description: '{сила 0.7} {скорость 50} {d6 2} {дебафф 20} {сила x2}' }, { id: '2', parentId: '1', name: 'Б', description: '{сила 0.5}' }] }).character.abilities;
+  assert.strictEqual(a[0].description, '{сила x0.7} {скорость 50%} {d6 2} {дебафф 20} {сила x2}'); assert.strictEqual(a[1].description, '{сила 0.5}');
+});
+const SHEET = 'Имя: Ада\nСила удара: 1 000 кг\nСкорость: 10 м/с\nРеакция: четверть секунды\nОбщий объём стамины: 200%\nАтрибут: Туман. Туман пахнет морской солью круглый год.\nПолучай. Густой туман окутывает площадь вокруг владельца. Союзники рядом получают +20% к скорости. Ночью сила удара выше на 40%.\nКапли летят со скоростью x2 от скорости владельца.\nТуман рассеивается от сильного порывистого ветра.\nТрата 15% стамины и потом холодный пот на лбу.';
+const ada = () => ({ name: 'Ада', stats: { punch: 1000, speed: 36, reaction: 250, stamina: 100 }, attribute: { name: 'Туман', description: 'Туман пахнет морской солью круглый год.' }, abilities: [{ name: 'Получай', entryCost: 15,
+  description: 'Густой туман окутывает площадь вокруг владельца. Союзники рядом получают {бафф 20%} к скорости. Ночью сила удара выше на 40%.\nКапли летят со скоростью {скорость x2} от скорости владельца.\nТуман рассеивается от сильного порывистого ветра.\nТрата 15% стамины и потом холодный пот на лбу.' }],
+  buffs: [{ label: 'Стамина', stat: 'stamina', percent: 100 }] });
+test('верный ответ: сверка с анкетой молчит', () => { assert.deepStrictEqual(AI.convert(ada(), RULES, SHEET).warnings, []); });
+test('сверка с анкетой ловит ошибки нейросети', () => {
+  const w = f => { const x = ada(); f(x); return AI.convert(x, RULES, SHEET).warnings.join('\n'); }, ab = x => x.abilities[0];
+  assert.ok(/нет в анкете.*сила удара 1300/.test(w(x => { x.stats.punch = 1300; }))); assert.ok(/нет в анкете.*трата 12/.test(w(x => { ab(x).entryCost = 12; })));
+  assert.ok(/бафа на стамину нет.*\+100%/.test(w(x => { x.buffs = []; }))); assert.ok(/только прибавка 100%/.test(w(x => { x.buffs[0].percent = 200; })));
+  assert.ok(/не всегда.*«Получай»/.test(w(x => { x.buffs.push({ label: 'Получай', stat: 'punch', percent: 40 }); }))); assert.ok(/не на самого.*«Получай»/.test(w(x => { x.buffs.push({ label: 'Получай', stat: 'speed', percent: 20 }); })));
+  assert.ok(/не поставил метку.*Капли/.test(w(x => { ab(x).description = ab(x).description.replace('{скорость x2}', 'x2'); })));
+  assert.ok(/пропустил часть анкеты.*рассеивается/.test(w(x => { ab(x).description = ab(x).description.replace(/Туман рассеивается.*\n/, ''); }))); assert.ok(/пропустил часть анкеты.*морской солью/.test(w(x => { x.attribute.description = null; })));
+  assert.ok(/пропустил часть анкеты.*Густой туман/.test(w(x => { ab(x).description = ab(x).description.replace(/^Густой[^.]*\. /, ''); })));
+  assert.ok(/перевёл/.test(w(x => { x.traits = [{ name: 'Т', description: 'The fog covers everything around the owner and hides allies' }]; }))); assert.ok(/пересказал/.test(w(x => { x.traits = [{ name: 'Т', description: 'Владелец прекрасно ориентируется среди городских улиц благодаря тренировкам' }]; })));
+  const pct = t => { const x = ada(); x.abilities[0].description += ' Сила ' + t + ' от силы владельца.'; return AI.convert(x, RULES, SHEET + ' Сила 80% от силы владельца.').warnings.join(); };
+  assert.strictEqual(pct('{сила 80%}'), ''); assert.ok(/×1,8\), замени \{сила x0\.8\} на \{сила 80%\}/.test(pct('{сила x0.8}')));
+});
+test('сверка: вместо базового взято значение с бафами', () => {
+  const x = example(); x.answer.name = 'Другое Имя'; x.answer.stats.punch = 1650; assert.ok(/с бафами, а нужно базовое: сила удара 1650/.test(AI.convert(x.answer, RULES, x.sheet).warnings.join()));
+});
+test('замечания для ИИ: всё перечислено, просит прислать JSON целиком', () => { const f = AI.fixPrompt(['раз', 'два']); assert.ok(/1\. раз\n2\. два/.test(f) && /COMPLETE corrected JSON/.test(f)); });
 test('понятные ошибки: пусто, обычный текст, обрыв, чужой JSON', () => {
   assert.throws(() => AI.parse(' '), /Вставь/); assert.throws(() => AI.parse('Сила {сила 50%}'), /нет данных/);
   assert.throws(() => AI.parse(JSON.stringify(GOOD).slice(0, 300)), /обрывается/); assert.throws(() => AI.parse('{"a": 1}'), /не карточка/);
@@ -881,5 +1003,88 @@ test('итог считается движком: удар 1200 × 1.5 в «Ак
   const r = run(c, 'active'); near(r.stats.punch.value, 1200 * (1 + 0.5 * 1.3)); near(r.derived.mods.attrPower.scopes.power.value, 130);
 });
 
-console.log('\n' + (failed ? '✗ ПРОВАЛЕНО: ' + failed + ', ' : '') + 'пройдено: ' + passed + ' из ' + (passed + failed));
-process.exit(failed ? 1 : 0);
+section('Модель: файлы от других игроков и битые данные');
+global.window.RPEngine = E;
+require('../js/model.js');
+const M = global.window.RPModel;
+test('текст вместо числа не проходит: траты, статы и AP становятся числами', () => {
+  const X = '<img src=x onerror=alert(1)>';
+  const c = M.normalize({ stats: { punch: '1000 кг', speed: X }, ap: X, attribute: { entryCost: X }, abilities: [{ id: 'a', entryCost: X, upkeepCost: '5', ap: X, personaAp: X, subCount: X }], buffs: [{ stat: 'punch', percent: X, source: X, scope: X }] });
+  assert.strictEqual(c.stats.punch, 1000); assert.strictEqual(c.stats.speed, 0); assert.strictEqual(c.ap, 0); assert.strictEqual(c.attribute.entryCost, null);
+  assert.strictEqual(c.abilities[0].entryCost, null); assert.strictEqual(c.abilities[0].upkeepCost, 5);
+  assert.strictEqual(JSON.stringify(c).indexOf('<img'), -1);
+});
+test('начальные статы: 1000 кг, 200 кг, 20 км/ч, 200 мс; старая нетронутая заготовка обновляется, заполненный персонаж — нет', () => {
+  const S = { punch: 1000, lift: 200, speed: 20, reaction: 200, stamina: 100 }, old = { punch: 1000, lift: 200, speed: 10, reaction: 250, stamina: 100 };
+  assert.deepStrictEqual(clone(M.normalize({}).stats), S); assert.deepStrictEqual(clone(M.normalize({ id: 'hero-1', name: 'Новый герой', stats: old }).stats), S);
+  [{ id: 'hero-1', name: 'Рин' }, { id: 'hero-1', name: 'Новый герой', updatedAt: 5 }].forEach(x => assert.deepStrictEqual(clone(M.normalize(Object.assign({ stats: old }, x)).stats), old));
+});
+test('физическое пробуждение — есть или нет: пороги вдвое выше, старые 2 и 3 читаются как «есть»', () => {
+  const at = v => { const c = clone(KENOS); c.awakenings = v; return run(c, 'base').derived.limit.thresholds.map(t => t.at); };
+  assert.deepStrictEqual(at(0), [2, 3, 5]); assert.deepStrictEqual(at(false), [2, 3, 5]); [1, true, 3, '2'].forEach(v => assert.deepStrictEqual(at(v), [4, 6, 10]));
+  const zone = (v, p) => { const c = clone(KENOS); c.awakenings = v; c.buffs = [{ id: 'x', source: 'artifact', mode: 'passive', stat: 'punch', type: 'buff', percent: p, enabled: true }]; const w = run(c, 'passive').derived.limit.worst; return [w.ratio, w.zone ? w.zone.level : 0]; };
+  assert.deepStrictEqual([zone(0, 200), zone(1, 200), zone(1, 300), zone(1, 500), zone(0, 400), zone(1, 400)].map(x => x[1]), [2, 0, 1, 2, 3, 1]);
+  [[0, 0], [undefined, 0], [false, 0], ['x', 0], [1, 1], [true, 1], [3, 1], ['2', 1]].forEach(x => assert.strictEqual(M.normalize({ awakenings: x[0] }).awakenings, x[1]));
+  [[true, 1], [false, 0], [2, 1], [0, 0], ['есть', 1], ['нет', 0]].forEach(x => assert.strictEqual(conv({ name: 'X', awakening: x[0] }).character.awakenings, x[1])); assert.strictEqual(conv({ name: 'X', awakenings: 2 }).character.awakenings, 1); assert.ok(!('awakenings' in conv({ name: 'X', awakening: null }).character));
+});
+test('пустые и битые записи отбрасываются: buffs:[null], traits:[7], attribute: "x"', () => {
+  const c = M.normalize({ stats: null, buffs: [null, 7, { stat: 'punch', percent: 10, mode: 'passive' }], traits: [7], styles: null, abilities: [null], attribute: 'x' });
+  assert.strictEqual(c.buffs.length, 1); assert.strictEqual(c.traits.length, 0); assert.strictEqual(c.abilities.length, 0);
+  ['base', 'passive', 'active'].forEach(m => assert.ok(isFinite(run(c, m).stats.punch.value)));
+});
+test('Кенос после приведения считается так же', () => {
+  ['base', 'passive', 'active'].forEach(m => assert.strictEqual(JSON.stringify(run(M.normalize(clone(KENOS)), m)), JSON.stringify(run(KENOS, m))));
+});
+
+/** Хранилище с поддельным IndexedDB: delay — задержка открытия, мс (таймеры ускорены в 20 раз); fail — не открывается. */
+function storage(db, ls, o) {
+  const quick = (f, ms) => setTimeout(f, (ms || 0) / 20), copy = x => x === undefined ? x : clone(x);
+  const conn = { transaction: () => {
+    const t = {}; quick(() => t.oncomplete && t.oncomplete(), 1);
+    t.objectStore = () => ({ getAll: () => ({ result: Object.keys(db).map(k => copy(db[k])) }), put: c => { db[c.id] = copy(c); }, delete: id => { delete db[id]; } });
+    return t;
+  } };
+  const win = {};
+  require('vm').runInNewContext(require('fs').readFileSync(require('path').join(__dirname, '../js/store.js'), 'utf8'), {
+    window: win, console: { warn: () => {} }, setTimeout: quick, clearTimeout,
+    localStorage: { getItem: k => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = v; }, removeItem: k => { delete ls[k]; } },
+    indexedDB: { open: () => { const rq = {}; quick(() => { if (o.fail) { rq.error = new Error('сломано'); rq.onerror(); } else { rq.result = conn; rq.onsuccess(); } }, o.delay || 1); return rq; } }
+  });
+  return win.RPLocalStore;
+}
+const LSK = 'rp-card-characters', pause = ms => new Promise(r => setTimeout(r, ms)), ids = l => l.map(c => c.id).sort().join(',');
+async function atest(name, fn) {
+  try { await fn(); passed++; console.log('  ✓ ' + name); }
+  catch (e) { failed++; console.log('  ✗ ' + name + '\n      ' + e.message); }
+}
+(async () => {
+  section('Хранилище: «не ответило» — не «пусто»');
+  await atest('обычная работа: сохранить, прочитать, удалить', async () => {
+    const db = {}, ls = {}, s = storage(db, ls, {});
+    await s.put({ id: 'a', name: 'A' }); assert.strictEqual(ids(await s.all()), 'a'); assert.strictEqual(s.state(), '');
+    await s.remove('a'); assert.strictEqual((await s.all()).length, 0); assert.deepStrictEqual(ls, {});
+  });
+  await atest('медленный ответ: сайт знает о задержке, созданное за это время переносится, старые персонажи возвращаются', async () => {
+    const db = { old: { id: 'old', name: 'Старый' } }, ls = {}, s = storage(db, ls, { delay: 9000 });
+    const back = new Promise(r => s.onRecover(r));
+    assert.strictEqual((await s.all()).length, 0); assert.strictEqual(s.state(), 'slow');
+    await s.put({ id: 'new', name: 'Новый' });
+    assert.strictEqual(ids(await back), 'new,old'); assert.strictEqual(s.state(), ''); assert.strictEqual(ids(Object.values(db)), 'new,old'); assert.strictEqual(ls[LSK], undefined);
+  });
+  await atest('хранилище сломано в одном сеансе: сохранённое появляется при следующем открытии', async () => {
+    const db = { old: { id: 'old' } }, ls = {}, s = storage(db, ls, { fail: true });
+    assert.strictEqual((await s.all()).length, 0); assert.strictEqual(s.state(), 'error'); await s.put({ id: 'new' });
+    assert.strictEqual(ids(await storage(db, ls, {}).all()), 'new,old'); assert.strictEqual(ls[LSK], undefined);
+  });
+  await atest('один персонаж в обоих хранилищах: новее — под своим id, второй рядом как копия; одинаковые не двоятся', async () => {
+    const db = { a: { id: 'a', name: 'Из базы', updatedAt: 5 }, b: { id: 'b', name: 'B', ap: 1 } };
+    const ls = { [LSK]: JSON.stringify([{ id: 'a', name: 'Из запасного', updatedAt: 9 }, { ap: 1, name: 'B', id: 'b' }]) };
+    const l = await storage(db, ls, {}).all();
+    assert.strictEqual(l.length, 3); assert.strictEqual(db.a.name, 'Из запасного');
+    assert.ok(l.some(c => c.name === 'Из базы (копия)' && c.id !== 'a'));
+  });
+  await pause(20);
+
+  console.log('\n' + (failed ? '✗ ПРОВАЛЕНО: ' + failed + ', ' : '') + 'пройдено: ' + passed + ' из ' + (passed + failed));
+  process.exit(failed ? 1 : 0);
+})();

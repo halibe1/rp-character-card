@@ -3,9 +3,9 @@
  * Работает в браузере (window.RPEngine) и в Node (module.exports).
  *
  * Итог по каждому показателю (характеристики, прочность, сила атрибута, сила боевого искусства):
- *   результат = база × внутр.баф ÷ внутр.дебаф × внешн.баф ÷ внешн.дебаф
- *   где баф слоя = произведение по источникам (атрибут, трейты, стиль, артефакт, внешний, без источника)
- *   величин «1 + сумма бафов источника в долях»; дебафф считается так же, но делит.
+ *   результат = база × трейты × боевое искусство × артефакты × атрибут × внешний
+ *   Внутри одного источника проценты складываются, дебаффы вычитаются: +100% и −50% = +50% (×1,5).
+ *   Если дебаффов у источника больше, он делит: +50% и −150% = −100% (÷2). Разные источники перемножаются.
  *   Реакция («меньше = лучше») — зеркально: баф делит мс, дебафф умножает.
  *   Бонус: { stat, percent, type?, layer?, scope?, mode, enabled?, source?, label? } — см. normBuff().
  *
@@ -27,13 +27,12 @@
   function kmhToMs(v) { return v / 3.6; }
   function msToKmh(v) { return v * 3.6; }
   function num(v, def) { v = parseFloat(v); return isFinite(v) ? v : def; }
+  /** Физическое пробуждение: есть или нет. В данных 1 / 0; у старых персонажей могло быть и 2, 3. */
+  function awakened(v) { return v === true || num(v, 0) > 0; }
 
   /* ---------- бонусы → множители ---------- */
 
-  var LAYERS = ['internal', 'external'];
-  var KINDS = ['buff', 'debuff'];
-  var LAYER_LABEL = { internal: 'внутренние', external: 'внешние' };
-  var KIND_LABEL = { buff: 'бафы', debuff: 'дебафы' };
+  var FORMULA_ORDER = ['trait', 'style', 'artifact', 'attribute', '', 'external'];   // порядок множителей в формуле сервера ('' — бонусы без источника)
 
   /**
    * Слой бонуса. Артефакты и источник «Внешний» — всегда внешний слой, что бы ни было записано в layer
@@ -66,11 +65,9 @@
   }
 
   /**
-   * Один слой одного вида (например, внутренние бафы): проценты -> множитель.
-   * Единственное место, где решается, как складываются бонусы одного слоя и вида:
+   * Бонусы одного вида из одного источника: проценты -> множитель.
    *   'additive'       — 1 + сумма долей: +40% и +60% = ×2  (по умолчанию)
    *   'multiplicative' — ×1.4 × ×1.6 = ×2.24
-   * Дебафф ×1.5 (то есть 50%) считается так же, но потом ДЕЛИТ значение.
    */
   function stackFactor(percents, stacking) {
     if (!percents.length) return 1;
@@ -79,54 +76,47 @@
   }
 
   /**
-   * Цепочка одного показателя:
-   *   результат = база × внутр.баф ÷ внутр.дебаф × внешн.баф ÷ внешн.дебаф
+   * Цепочка одного показателя: база × множитель каждого источника (по одному звену на источник).
+   *   Один источник — бафы минус дебаффы: +100% и −50% → +50% → ×1,5; если в минусе, звено делит (−50% → ÷1,5).
+   *   Разные источники независимы: баф атрибута +100% и дебафф трейта 50% → ×2 ÷ 1,5.
+   *   Бонус без источника — всегда отдельное звено. Один и тот же источник в разных слоях (свой и чужой) — два источника.
    * Для показателей «меньше = лучше» (реакция) направление зеркальное: баф делит, дебафф умножает.
    * items — записи бонусов в любом формате (см. normBuff); отключённые (enabled:false) пропускаются.
    */
   function chain(base, items, o) {
     o = o || {};
-    var lower = !!o.lowerBetter, running = base, steps = [];
+    var lower = !!o.lowerBetter, running = base, factor = 1, layers = { internal: 1, external: 1 };
     var norm = (items || []).map(function (b) { return b.magnitude !== undefined ? b : normBuff(b); }).filter(function (b) { return b.enabled && b.magnitude > 0; });
-    var parts = {}, factor = 1;
-    LAYERS.forEach(function (layer) {
-      KINDS.forEach(function (kind) {
-        var list = norm.filter(function (b) { return b.layer === layer && b.type === kind; });
-        var pct = list.reduce(function (s, b) { return s + b.magnitude; }, 0);
-        // как раньше: бонусы одного источника складываются, разные источники перемножаются,
-        // бонус без источника — отдельный множитель
-        var groups = [], byKey = {};
-        list.forEach(function (b, i) {
-          var key = b.source ? b.source : '_' + i;
-          if (!byKey[key]) { byKey[key] = { source: b.source, items: [] }; groups.push(byKey[key]); }
-          byKey[key].items.push(b);
-        });
-        var f = 1;
-        groups.forEach(function (g) {
-          g.percent = g.items.reduce(function (s, b) { return s + b.magnitude; }, 0);
-          g.factor = stackFactor(g.items.map(function (b) { return b.magnitude; }), o.stacking);
-          f *= g.factor;
-        });
-        var divides = (kind === 'buff') === lower;           // дебафф делит, баф умножает (для реакции наоборот)
-        running = divides ? running / f : running * f;
-        factor = kind === 'buff' ? factor * f : factor / f;
-        var key = layer + (kind === 'buff' ? 'Buff' : 'Debuff');
-        parts[key] = { key: key, layer: layer, kind: kind, label: LAYER_LABEL[layer] + ' ' + KIND_LABEL[kind], items: list, groups: groups, percent: pct, factor: f, op: divides ? '÷' : '×', after: running };
-        steps.push(parts[key]);
-      });
+    var steps = [], byKey = {};
+    norm.forEach(function (b, i) {
+      var key = b.source ? b.layer + ':' + b.source : '_' + i;
+      if (!byKey[key]) { byKey[key] = { key: key, source: b.source, layer: b.layer, items: [], order: steps.length }; steps.push(byKey[key]); }
+      byKey[key].items.push(b);
     });
-    var value = running;
+    function rank(g) {
+      var k = FORMULA_ORDER.indexOf(g.layer === 'external' && g.source !== 'artifact' ? 'external' : g.source);
+      return k === -1 ? FORMULA_ORDER.length : k;
+    }
+    steps.sort(function (a, b) { return rank(a) - rank(b) || a.order - b.order; });
+    function pct(list, type) { return (stackFactor(list.filter(function (b) { return b.type === type; }).map(function (b) { return b.magnitude; }), o.stacking) - 1) * 100; }
+    steps.forEach(function (g) {
+      g.buffPercent = pct(g.items, 'buff'); g.debuffPercent = pct(g.items, 'debuff');
+      var net = g.buffPercent - g.debuffPercent;
+      if (Math.abs(net) < 1e-9) net = 0;
+      g.percent = net; g.kind = net < 0 ? 'debuff' : 'buff'; g.mixed = g.buffPercent > 0 && g.debuffPercent > 0;
+      g.factor = 1 + Math.abs(net) / 100;
+      var divides = (g.kind === 'buff') === lower;           // дебафф делит, баф умножает (для реакции наоборот)
+      g.op = divides ? '÷' : '×';
+      running = divides ? running / g.factor : running * g.factor;
+      g.after = running;
+      var k = g.kind === 'buff' ? g.factor : 1 / g.factor;
+      factor *= k; layers[g.layer] *= k;
+    });
     var f = n(base);
-    steps.forEach(function (s) { if (s.factor !== 1) f += ' ' + s.op + ' ' + n(s.factor, 3); });
-    return { base: base, parts: parts, steps: steps, factor: factor, value: value, lowerBetter: lower,
-      formula: f + ' = ' + n(value, 1) };
+    steps.forEach(function (g) { if (g.factor !== 1) f += ' ' + g.op + ' ' + n(g.factor, 3); });
+    return { base: base, steps: steps, layers: layers, factor: factor, value: running, lowerBetter: lower, formula: f + ' = ' + n(running, 1) };
   }
 
-  /** Множители слоёв цепочки: внутренний (атрибут, трейты, стиль) и внешний (артефакты, саппорты). */
-  function layerFactors(cn) {
-    var p = cn.parts || {}, g = function (k) { return p[k] ? p[k].factor : 1; };
-    return { internal: g('internalBuff') / g('internalDebuff'), external: g('externalBuff') / g('externalDebuff') };
-  }
   /**
    * Лимиты системы статусов: внутренние бафы не дальше ×buff (дебафы не глубже ÷debuff),
    * внешний множитель не больше ×extBuff (если задан), итог не дальше ×buffTotal / ÷debuffTotal.
@@ -145,7 +135,7 @@
   }
   /** Цепочка множителя (сила атрибута и т. п.) с лимитом статусов: value и formula пересчитываются. */
   function capChain(cn, cap) {
-    var lf = layerFactors(cn), r = statusCap(lf.internal, lf.external, cap);
+    var lf = cn.layers, r = statusCap(lf.internal, lf.external, cap);
     cn.capped = r.hit.length ? { hit: r.hit, before: cn.value, factorBefore: lf.internal * lf.external } : null;
     if (r.hit.length) {
       cn.value = cn.base * r.factor; cn.factor = r.factor;
@@ -199,10 +189,10 @@
 
   /* ---------- предел ---------- */
 
-  function limitZone(ratio, limitBonus, rules) {
+  function limitZone(ratio, limitFactor, rules) {
     var zone = { level: 0, label: ratio > 1 ? 'Сверх нормы' : 'Безопасно', effect: ratio > 1 ? 'Выше естественного максимума, но ниже порога травм' : 'В пределах тела' };
     rules.limit.levels.forEach(function (l) {
-      if (ratio >= l.multiplier + limitBonus) zone = { level: l.level, label: l.label, effect: l.effect };
+      if (ratio >= l.multiplier * limitFactor) zone = { level: l.level, label: l.label, effect: l.effect };
     });
     return zone;
   }
@@ -364,18 +354,18 @@
     d.stamina = attributeEndurance(ch, rules, { max: S('stamina'), ap: num(ch.ap, 0) });
 
     /* предел */
-    var limitBonus = num(ch.awakenings, 0) * rules.limit.awakeningBonusPerCount;
+    var limitFactor = awakened(ch.awakenings) ? rules.limit.awakeningMultiplier : 1;   // физическое пробуждение удваивает пределы тела
     var perStat = {}, worst = null;
     PHYS.forEach(function (s) {
-      var st = stats[s], z = limitZone(st.limitRatio, limitBonus, rules);
+      var st = stats[s], z = limitZone(st.limitRatio, limitFactor, rules);
       perStat[s] = { ratio: st.limitRatio, zone: z, natural: st.natural, current: st.value, harmless: s === 'reaction' };
       if (s !== 'reaction' && (!worst || st.limitRatio > worst.ratio)) worst = { stat: s, ratio: st.limitRatio, zone: z };
     });
-    var thresholds = rules.limit.levels.map(function (l) { return { level: l.level, at: l.multiplier + limitBonus, label: l.label, effect: l.effect }; });
+    var thresholds = rules.limit.levels.map(function (l) { return { level: l.level, at: l.multiplier * limitFactor, label: l.label, effect: l.effect }; });
     d.limit = {
-      perStat: perStat, worst: worst, thresholds: thresholds, limitBonus: limitBonus,
+      perStat: perStat, worst: worst, thresholds: thresholds, limitFactor: limitFactor,
       reactionWarning: perStat.reaction.ratio > 1 ? rules.limit.reactionWarning : null,
-      formula: 'нагрузка = текущее ÷ естественный максимум (все бафы, кроме артефактов и внешних). Пороги: ' + thresholds.map(function (t) { return '×' + t.at; }).join(' / ') + (limitBonus ? ' (+' + limitBonus + 'x за пробуждения)' : '')
+      formula: 'нагрузка = текущее ÷ естественный максимум (все бафы, кроме артефактов и внешних). Пороги: ' + thresholds.map(function (t) { return '×' + t.at; }).join(' / ') + (limitFactor > 1 ? ' (×' + limitFactor + ' за физическое пробуждение)' : '')
     };
 
     /* прогресс */
@@ -407,9 +397,53 @@
    * Группы: 1 слово, 2 «x», 3 было, 4 «%», 5 «x», 6 стало, 7 «%».
    */
   var ARROW = '(?:→|->|=>|>)';
-  function TAG_RE() { return new RegExp('\\{\\s*([^{}\\d]+?)[\\s:=]+([xх×])?\\s*(\\d+(?:[.,]\\d+)?)\\s*(%)?\\s*(?:' + ARROW + '\\s*([xх×])?\\s*(\\d+(?:[.,]\\d+)?)\\s*(%)?\\s*)?\\}', 'gi'); }
+  /**
+   * Число в тексте анкеты — одно правило на все места, где сайт ищет числа: 10, 1.5, 1,5, 1 000, 12 500,5, 1.000.
+   * Пробел (в том числе неразрывный) делит тысячи; точка — только перед «000», иначе это дробь (11.025 м бывает после прокачки).
+   */
+  var NUM = '(?:[1-9]\\d{0,2}(?:[ \\u00a0\\u202f]\\d{3})+|[1-9]\\d{0,2}(?:\\.000)+|\\d+)(?!\\d)(?:[.,]\\d+)?';
+  var TEMP_UNIT = '°\\s?[CС]?|градус[а-яё]*(?:\\s+Цельсия)?';
+  function TAG_RE() { return new RegExp('\\{\\s*([^{}\\d]+?)[\\s:=]+([xх×])?\\s*(' + NUM + ')\\s*(%)?\\s*(?:' + ARROW + '\\s*([xх×])?\\s*(' + NUM + ')\\s*(%)?\\s*)?\\}', 'gi'); }
   function tagMark(m) { return (m[2] || m[5]) ? 'x' : ((m[4] || m[7]) ? '%' : ''); }
-  function pnum(s) { return parseFloat(String(s).replace(',', '.')); }
+  function pnum(s) {
+    s = String(s).replace(/[\s\u00a0\u202f]/g, '');
+    if (/^[1-9]\d{0,2}(\.000)+(,\d+)?$/.test(s)) s = s.replace(/\./g, '');
+    return parseFloat(s.replace(',', '.'));
+  }
+  /** Совпадение началось с середины числа («1234 567 кг» → «234 567»): продолжаем поиск после пробела. */
+  function midNumber(text, re, m, numStr) {
+    if (!/\d[.,]?$/.test(text.slice(0, m.index)) || !/[ \u00a0\u202f]/.test(numStr)) return false;
+    re.lastIndex = m.index + m[0].indexOf(numStr) + numStr.search(/[ \u00a0\u202f]/) + 1;
+    return true;
+  }
+  function isMinus(s) { return s === '-' || s === '−' || s === '–'; }
+  /** Температуры в тексте: { start, end, sign, num, sign2, num2 (после стрелки), gap, suffix }. Диапазон «10–20 °C» не температура, пропускаем. */
+  function findTemps(text) {
+    var out = [], re = new RegExp('([+\\-−–]?)(' + NUM + ')(?:\\s*(?:→|->|=>)\\s*([+\\-−–]?)(' + NUM + '))?(\\s*)(' + TEMP_UNIT + ')', 'gi'), m;
+    while ((m = re.exec(text)) !== null) {
+      if (midNumber(text, re, m, m[2])) continue;
+      if (m[1] && /\d\s*$/.test(text.slice(0, m.index))) continue;
+      out.push({ start: m.index, end: re.lastIndex, sign: m[1], num: m[2], sign2: m[3], num2: m[4], gap: m[5], suffix: m[6] });
+    }
+    return out;
+  }
+  /**
+   * Числа с единицами: { start, end, num, num2 (после стрелки), gap, unit, scope, low }.
+   * low — начало диапазона «10–20 м» (без пробелов) или «от 10 до 20 м»: { start, end, num }; start — позиция основного (верхнего) числа.
+   */
+  function findUnits(text, rules) {
+    var units = rules.abilities.scaleUnits || [], out = [], m;
+    if (!units.length) return out;
+    var re = new RegExp('(?:(' + NUM + ')([-–—]|\\s+до\\s+))?(' + NUM + ')(?:\\s*(?:→|->|=>)\\s*(' + NUM + '))?(\\s*)(' + units.map(function (u) { return u.pattern; }).join('|') + ')(?![а-яёa-z0-9/])', 'gi');
+    while ((m = re.exec(text)) !== null) {
+      if (midNumber(text, re, m, m[1] || m[3])) continue;
+      var scope = 'all', from = m.index + (m[1] ? m[1].length + m[2].length : 0), low = null;
+      units.some(function (u) { if (new RegExp('^(?:' + u.pattern + ')$', 'i').test(m[6])) { scope = u.scope; return true; } return false; });
+      if (m[1] && (!/до/i.test(m[2]) || /(^|[^а-яёa-z])(от|с|со)\s+$/i.test(text.slice(0, m.index)))) low = { start: m.index, end: m.index + m[1].length, num: m[1] };
+      out.push({ start: from, end: re.lastIndex, num: m[3], num2: m[4], gap: m[5], unit: m[6], scope: scope, low: low });
+    }
+    return out;
+  }
   /** Слова-метки «на все показатели»: {все 40%}, {all 40%}, {все статы 40%}. */
   var ALL_AFTER = ['все', 'всё', 'all', 'все статы', 'статы', 'на все статы', 'на все', 'всех', 'все показатели'];
   var ALL_WORDS = ['all', 'все', 'всё', 'все статы', 'статы', 'все показатели', 'физа'];
@@ -574,8 +608,7 @@
       formula: n(num, 2) + (D !== 1 ? ' → ' + n(cur, 2) + (tierP ? ' (прокачка ×' + n(D, 3) + ': шаги по +' + tierP + '% от нынешнего, ' + n(cost, 0) + ' AP)' : ' (прокачка +' + n(pp, 1) + '% от начального, ' + n(cost, 0) + ' AP)') : '') + ' × ' + n(F, 3) + ' (сила атрибута, ' + rules.scopes[sc].label.toLowerCase() + ') = ' + n(value, 2) } };
   }
   function expandPlain(text, power, rules) {
-    var units = (rules.abilities.scaleUnits || []), out = [];
-    var auto = units.length ? new RegExp('(\\d+(?:[.,]\\d+)?)(?:\\s*(?:→|->|=>)\\s*(\\d+(?:[.,]\\d+)?))?(\\s*)(' + units.map(function (u) { return u.pattern; }).join('|') + ')(?![а-яёa-z0-9/])', 'gi') : null;
+    var out = [];
     function tempSeg(sign, numStr, sign2, num2Str, gap, suffix) {
       var num = pnum(numStr), cold = sign === '-', U = rules.abilities.upgrade;
       var cur = num2Str ? (cold ? pnum(num2Str) : (sign2 === '-' ? -pnum(num2Str) : pnum(num2Str))) : num;   // у холода «-50 → -90» и «-50 → 90» — одно и то же
@@ -587,35 +620,27 @@
       return { temp: { key: key, num: cold ? -num : num, plus: sign === '+', suffix: gap + suffix, value: value, raw: raw, power: PF, allocAp: ap, cost: ap, gain: gain,
         formula: (cold ? '−' + n(num, 2) : n(num, 2)) + (gain ? (cold ? ' − ' : ' + ') + n(gain, 2) + ' (прокачка: ' + n(gain, 2) + ' °C ÷ ' + (cold ? U.coldPerStep : U.heatPerStep) + ' °C × ' + U.stepAp + ' AP = ' + n(ap, 0) + ' AP)' : '') + (PF !== 1 ? (gain ? ' = ' + n(raw, 2) : '') + ' × ' + n(PF, 3) + ' (сила атрибута, мощность)' : '') + ' = ' + n(raw * PF, 2) + ' °C' + tcap, capped: !!tcap } };
     }
-    var tempRe = /([+\-−–]?)(\d+(?:[.,]\d+)?)(?:\s*(?:→|->|=>)\s*([+\-−–]?)(\d+(?:[.,]\d+)?))?(\s*)(°\s?[CС]?|градус[а-яё]*(?:\s+Цельсия)?)/gi;
     function plain(chunk) {
-      if (!chunk) return;
-      if (/°|градус/i.test(chunk)) {
-        var tl = 0, tm; tempRe.lastIndex = 0;
-        while ((tm = tempRe.exec(chunk)) !== null) {
-          var sg = tm[1] === '−' || tm[1] === '–' ? '-' : tm[1], cut = tm.index;
-          if (sg && /\d\s*$/.test(chunk.slice(0, tm.index))) continue;   // диапазон «10–20 °C»: не меняем, это не одна температура
-          plainUnits(chunk.slice(tl, cut));
-          var sg2 = tm[3] === '−' || tm[3] === '–' ? '-' : tm[3];
-          out.push(tempSeg(sg, tm[2], sg2, tm[4], tm[5], tm[6]));
-          tl = tempRe.lastIndex;
-        }
-        plainUnits(chunk.slice(tl));
-        return;
-      }
-      plainUnits(chunk);
+      var last = 0;
+      findTemps(chunk).forEach(function (t) {
+        plainUnits(chunk.slice(last, t.start));
+        out.push(tempSeg(isMinus(t.sign) ? '-' : t.sign, t.num, isMinus(t.sign2) ? '-' : t.sign2, t.num2, t.gap, t.suffix));
+        last = t.end;
+      });
+      plainUnits(chunk.slice(last));
     }
     function plainUnits(chunk) {
-      if (!chunk) return;
-      if (!auto) { out.push({ text: chunk }); return; }
-      var last = 0, m; auto.lastIndex = 0;
-      while ((m = auto.exec(chunk)) !== null) {
-        var scope = 'all';
-        units.some(function (u) { if (new RegExp('^(?:' + u.pattern + ')$', 'i').test(m[4])) { scope = u.scope; return true; } return false; });
-        if (m.index > last) out.push({ text: chunk.slice(last, m.index) });
-        out.push(scaledSeg(m[1], m[3] + m[4], scope, power, rules, false, m[2]));
-        last = auto.lastIndex;
-      }
+      var last = 0;
+      findUnits(chunk, rules).forEach(function (u) {
+        if (u.low) {   // начало диапазона растёт вместе с концом, отдельно не прокачивается
+          if (u.low.start > last) out.push({ text: chunk.slice(last, u.low.start) });
+          out.push(scaledSeg(u.low.num, '', u.scope, power, rules, false));
+          last = u.low.end;
+        }
+        if (u.start > last) out.push({ text: chunk.slice(last, u.start) });
+        out.push(scaledSeg(u.num, u.gap + u.unit, u.scope, power, rules, false, u.num2));
+        last = u.end;
+      });
       if (last < chunk.length) out.push({ text: chunk.slice(last) });
     }
     var re = /\{([=~])\s*(?:(radius|power|speed|all|радиус|мощность|скорость|все)\s+)?([^{}]*?)\s*\}|\{\s*(?:(?:ролл|roll|бросок)\s*)?[dдк](\d+)[\s:]+(\d+)(?:\s*(?:→|->|=>|>)\s*(\d+))?\s*\}/gi, last = 0, m;
@@ -625,7 +650,7 @@
       if (m[4]) out.push(rollSeg(m[4], m[5], m[6], rules));
       else if (m[1] === '=') out.push({ fixed: m[3] });
       else {
-        var nm = /^(\d+(?:[.,]\d+)?)(?:\s*(?:→|->|=>)\s*(\d+(?:[.,]\d+)?))?([\s\S]*)$/.exec(m[3]);
+        var nm = new RegExp('^(' + NUM + ')(?:\\s*(?:→|->|=>)\\s*(' + NUM + '))?([\\s\\S]*)$').exec(m[3]);
         if (nm) { out.push(scaledSeg(nm[1], '', m[2] ? SCOPE_ALIAS[m[2].toLowerCase()] : 'all', power, rules, true, nm[2])); if (nm[3]) out.push({ text: nm[3] }); }
         else out.push({ text: m[3] });
       }
@@ -722,28 +747,30 @@
     Object.keys(defs).forEach(function (k) { [k].concat(defs[k].aliases || []).forEach(function (x) { map[x.toLowerCase()] = k; }); });
     Object.keys(effects).forEach(function (k) { [k].concat(effects[k].aliases || []).forEach(function (x) { eff[x.toLowerCase()] = k; }); });
     function g(pool) { var v = parseFloat(al[pool]); return v > 0 ? upgradeGain(pool, v, rules) : 0; }
-    var units = (rules.abilities.scaleUnits || []);
-    var auto = units.length ? new RegExp('(\\d+(?:[.,]\\d+)?)(\\s*)(' + units.map(function (u) { return u.pattern; }).join('|') + ')(?![а-яёa-z0-9/])', 'gi') : null;
-    function scopeOf(u) { var sc = 'all'; units.some(function (x) { if (new RegExp('^(?:' + x.pattern + ')$', 'i').test(u)) { sc = x.scope; return true; } return false; }); return sc; }
+    /** Вставляет «→ стало» после чисел, у которых его ещё нет. */
+    function put(t, found, fn) {
+      var res = '', last = 0;
+      found.forEach(function (x) { if (x.num2) return; var v = fn(x); if (v === null) return; var at = t.indexOf(x.num, x.start) + x.num.length; res += t.slice(last, at) + ' → ' + v; last = at; });
+      return res + t.slice(last);
+    }
     function plain(t) {
-      t = t.replace(/([+\-−–]?)(\d+(?:[.,]\d+)?)(\s*)(°\s?[CС]?|градус[а-яё]*(?:\s+Цельсия)?)/gi, function (all, sg, num, gap, suf, off, str) {
-        if (sg && /\d\s*$/.test(str.slice(0, off))) return all;
-        var cold = sg === '-' || sg === '−' || sg === '–', gn = g(cold ? 'cold' : 'heat'); if (!gn) return all;
-        var v = pnum(num) + gn; return sg + num + ' → ' + (cold ? '-' : '') + fmtNum(v) + gap + suf;
+      t = put(t, findTemps(t), function (x) {
+        var cold = isMinus(x.sign), gn = g(cold ? 'cold' : 'heat');
+        return gn ? (cold ? '-' : '') + fmtNum(pnum(x.num) + gn) : null;
       });
-      if (auto) t = t.replace(auto, function (all, num, gap, u) {
-        var pool = scopeOf(u) === 'radius' ? 'radius' : 'other', gn = g(pool); if (!gn) return all;
-        if (pool === 'radius') { var U0 = rules.abilities.upgrade, st = parseFloat(al.radius) / U0.stepAp * (U0.distanceStepsPerStep || 1); return num + ' → ' + fmtNum(pnum(num) * Math.pow(1 + distTier(pnum(num), u, rules) / 100, st)) + gap + u; }
-        return num + ' → ' + fmtNum(pnum(num) * (1 + gn / 100)) + gap + u;
+      return put(t, findUnits(t, rules), function (x) {
+        var pool = x.scope === 'radius' ? 'radius' : 'other', gn = g(pool), v = pnum(x.num); if (!gn) return null;
+        if (pool === 'other') return fmtNum(v * (1 + gn / 100));
+        var U0 = rules.abilities.upgrade, st = parseFloat(al.radius) / U0.stepAp * (U0.distanceStepsPerStep || 1);
+        return fmtNum(v * Math.pow(1 + distTier(v, x.unit, rules) / 100, st));
       });
-      return t;
     }
     function one(text) {
       text = String(text == null ? '' : text);
       var out = '', last = 0, re = /\{[^{}]*\}/g, m;
       while ((m = re.exec(text)) !== null) {
         out += plain(text.slice(last, m.index));
-        var tag = m[0], tm = TAG_RE().exec(tag), fm = /^\{~\s*((?:radius|power|speed|all|радиус|мощность|скорость|все)\s+)?(\d+(?:[.,]\d+)?)([\s\S]*)\}$/i.exec(tag);
+        var tag = m[0], tm = TAG_RE().exec(tag), fm = new RegExp('^\\{~\\s*((?:radius|power|speed|all|радиус|мощность|скорость|все)\\s+)?(' + NUM + ')([\\s\\S]*)\\}$', 'i').exec(tag);
         if (tm && !tm[6]) {
           var nm0 = tm[1].trim().toLowerCase(), key = map[nm0], ek = key ? null : eff[nm0], effAll = false, pw = nm0.split(/\s+/);
           if (!key && !ek && pw.length > 1 && eff[pw[0]] && ALL_AFTER.indexOf(pw.slice(1).join(' ')) !== -1) { ek = eff[pw[0]]; effAll = true; }
@@ -778,9 +805,6 @@
     var map = {}, eff = {};
     Object.keys(defs).forEach(function (k) { [k].concat(defs[k].aliases || []).forEach(function (x) { map[x.toLowerCase()] = k; }); });
     Object.keys(effects).forEach(function (k) { [k].concat(effects[k].aliases || []).forEach(function (x) { eff[x.toLowerCase()] = k; }); });
-    var units = (rules.abilities.scaleUnits || []);
-    var unitRe = units.length ? '(' + units.map(function (u) { return u.pattern; }).join('|') + ')(?![а-яёa-z0-9/])' : null;
-    function scopeOf(u) { var sc = 'all'; units.some(function (x) { if (new RegExp('^(?:' + x.pattern + ')$', 'i').test(u)) { sc = x.scope; return true; } return false; }); return sc; }
     function ctx(text, s, e) {
       var after = text.slice(e).replace(/^[\s,.:;—-]+/, '').split(/[.\n;{]/)[0].trim(), before = text.slice(0, s).split(/[.\n;}]/).pop().trim();
       var c = after || before; return c.length > 40 ? c.slice(0, 39) + '…' : c;
@@ -796,24 +820,18 @@
       out.push(it);
     }
     function plain(field, text, s0, e0) {
-      var seg = text.slice(s0, e0), taken = [];
-      var tr = /([+\-−–]?)(\d+(?:[.,]\d+)?)(?:\s*(?:→|->|=>)\s*([+\-−–]?)(\d+(?:[.,]\d+)?))?(\s*)(°\s?[CС]?|градус[а-яё]*(?:\s+Цельсия)?)/gi, m;
-      while ((m = tr.exec(seg)) !== null) {
-        if (m[1] && /\d\s*$/.test(seg.slice(0, m.index))) continue;
-        var cold = m[1] === '-' || m[1] === '−' || m[1] === '–', f0 = pnum(m[2]), t0 = m[4] ? pnum(m[4]) : f0;
-        taken.push([m.index, tr.lastIndex]);
-        fin({ field: field, start: s0 + m.index, end: s0 + tr.lastIndex, kind: 'temp', pool: cold ? 'cold' : 'heat', label: cold ? 'Охлаждение' : 'Нагрев', unit: '°C',
-          from: cold ? -f0 : f0, to: cold ? -Math.abs(t0) : (m[3] === '-' || m[3] === '−' || m[3] === '–' ? -t0 : t0), sign: m[1], gap: m[5], suffix: m[6] }, text);
-      }
-      if (!unitRe) return;
-      var ur = new RegExp('(\\d+(?:[.,]\\d+)?)(?:\\s*(?:→|->|=>)\\s*(\\d+(?:[.,]\\d+)?))?(\\s*)' + unitRe, 'gi');
-      while ((m = ur.exec(seg)) !== null) {
-        var st = m.index, en = ur.lastIndex;
-        if (taken.some(function (t) { return st < t[1] && en > t[0]; })) continue;
-        var sc = scopeOf(m[4]), f1 = pnum(m[1]);
-        fin({ field: field, start: s0 + st, end: s0 + en, kind: 'scaled', pool: sc === 'radius' ? 'radius' : 'other', label: sc === 'radius' ? 'Радиус / дальность' : sc === 'speed' ? 'Скорость (число)' : sc === 'power' ? 'Масса / сила (число)' : 'Число',
-          unit: m[4], from: f1, to: m[2] ? pnum(m[2]) : f1, gap: m[3] }, text);
-      }
+      var seg = text.slice(s0, e0), temps = findTemps(seg);
+      temps.forEach(function (t) {
+        var cold = isMinus(t.sign), f0 = pnum(t.num), t0 = t.num2 ? pnum(t.num2) : f0;
+        fin({ field: field, start: s0 + t.start, end: s0 + t.end, kind: 'temp', pool: cold ? 'cold' : 'heat', label: cold ? 'Охлаждение' : 'Нагрев', unit: '°C',
+          from: cold ? -f0 : f0, to: cold ? -Math.abs(t0) : (isMinus(t.sign2) ? -t0 : t0), sign: t.sign, gap: t.gap, suffix: t.suffix }, text);
+      });
+      findUnits(seg, rules).forEach(function (u) {
+        if (temps.some(function (t) { return u.start < t.end && u.end > t.start; })) return;
+        var f1 = pnum(u.num);
+        fin({ field: field, start: s0 + u.start, end: s0 + u.end, kind: 'scaled', pool: u.scope === 'radius' ? 'radius' : 'other', label: u.scope === 'radius' ? 'Радиус / дальность' : u.scope === 'speed' ? 'Скорость (число)' : u.scope === 'power' ? 'Масса / сила (число)' : 'Число',
+          unit: u.unit, from: f1, to: u.num2 ? pnum(u.num2) : f1, gap: u.gap }, text);
+      });
     }
     function scan(field, text) {
       text = String(text == null ? '' : text);
@@ -836,7 +854,7 @@
         }
         var rm = /^\{\s*((?:(?:ролл|roll|бросок)\s*)?[dдк])(\d+)[\s:]+(\d+)(?:\s*(?:→|->|=>|>)\s*(\d+))?\s*\}$/i.exec(tag);
         if (rm) { var rf = pnum(rm[3]); fin({ field: field, start: m.index, end: re.lastIndex, kind: 'roll', pool: 'roll', label: 'Ролл d' + rm[2], unit: 'из ' + rm[2], N: parseInt(rm[2], 10), prefix: rm[1], from: rf, to: rm[4] ? pnum(rm[4]) : rf }, text); continue; }
-        var fm = /^\{~\s*((?:radius|power|speed|all|радиус|мощность|скорость|все)\s+)?(\d+(?:[.,]\d+)?)(?:\s*(?:→|->|=>)\s*(\d+(?:[.,]\d+)?))?([\s\S]*)\}$/i.exec(tag);
+        var fm = new RegExp('^\\{~\\s*((?:radius|power|speed|all|радиус|мощность|скорость|все)\\s+)?(' + NUM + ')(?:\\s*(?:→|->|=>)\\s*(' + NUM + '))?([\\s\\S]*)\\}$', 'i').exec(tag);
         if (fm) { var f3 = pnum(fm[2]); fin({ field: field, start: m.index, end: re.lastIndex, kind: 'forced', pool: 'other', label: 'Число', unit: fm[4].trim(), scopeWord: fm[1] || '', rest: fm[4], from: f3, to: fm[3] ? pnum(fm[3]) : f3 }, text); }
       }
       plain(field, text, last, text.length);
@@ -1083,7 +1101,7 @@
   }
 
   var api = {
-    compute: compute, abilityStats: abilityStats, abilityTargets: abilityTargets, chain: chain, normBuff: normBuff, layerOf: layerOf, normalizeBuffs: normalizeBuffs, stackFactor: stackFactor,
+    compute: compute, awakened: awakened, abilityStats: abilityStats, abilityTargets: abilityTargets, chain: chain, normBuff: normBuff, layerOf: layerOf, normalizeBuffs: normalizeBuffs, stackFactor: stackFactor,
     pressure: pressure, waterRun: waterRun, reactionCheck: reactionCheck, structureCast: structureCast,
     attributeEndurance: attributeEndurance, staminaEndurance: staminaEndurance, castTime: castTime, staminaRecovery: staminaRecovery, woundsAgainst: woundsAgainst,
     erosion: erosion, martialProgress: martialProgress, apProgress: apProgress,

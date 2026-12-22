@@ -261,7 +261,14 @@ input[type=range] { accent-color: var(--a2); width: 100%; }
 .empty-note { font-size: 11.5px; color: var(--text-3); font-style: italic; }
 
 /* ---------- пробуждение ---------- */
-.awaken { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.awaken { display: flex; align-items: center; gap: 10px; padding: 0 9px; min-height: 34.5px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; background: rgba(11, 6, 20, .6); cursor: pointer; font-size: 13px; }
+.awaken:hover, .awaken:focus-within { border-color: var(--a2); }
+.awaken input { appearance: none; width: 18px; height: 18px; margin: 0; flex: none; display: grid; place-items: center; border: 1.5px solid var(--a2); border-radius: 5px; background: rgba(124, 58, 237, .12); cursor: pointer; }
+.awaken input:checked { background: var(--a2); }
+.awaken input:checked::after { content: ""; width: 4px; height: 9px; margin-top: -2px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.awaken b { font-weight: 600; color: var(--text-3); }
+.awaken input:checked ~ .on { color: #fff; }
+.awaken input:checked ~ .off, .awaken input:not(:checked) ~ .on { display: none; }
 .stepper { display: flex; align-items: center; gap: 6px; }
 .stepper output { font-family: var(--f-num); font-weight: 800; font-size: 20px; min-width: 28px; text-align: center; color: #fff; text-shadow: var(--glow); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
@@ -341,6 +348,9 @@ input[type=range] { accent-color: var(--a2); width: 100%; }
 .limit-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 4px; }
 .limit-stats div { text-align: center; font-size: 10px; color: var(--text-3); padding: 4px 2px; border-radius: 6px; background: rgba(124, 58, 237, .08); cursor: help; }
 .limit-stats b { display: block; font-family: var(--f-num); font-size: 12.5px; color: var(--a4); }
+.store-note { position: relative; z-index: 21; display: flex; align-items: center; gap: 12px; margin: 14px 14px 0; padding: 10px 14px; font-size: 13px; color: var(--text-2); border-color: rgba(232, 121, 249, .45); }
+.store-note > div { flex: 1; min-width: 0; }
+.store-note b { color: var(--hot); }
 .limit-warn { margin-top: 8px; font-size: 11.5px; color: var(--hot); padding: 6px 8px; border-radius: var(--r-sm); border: 1px dashed rgba(232, 121, 249, .4); }
 .test-buff { margin-top: 10px; display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; font-size: 11px; color: var(--text-3); }
 .test-buff output { font-family: var(--f-num); color: var(--a4); font-weight: 600; }

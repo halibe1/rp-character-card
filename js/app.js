@@ -25,33 +25,31 @@
 
   /**
    * Цепочка расчёта для тултипа:
-   * база → внутр. бафы → внутр. дебафы → внешн. бафы → внешн. дебафы → результат.
+   * база → множитель каждого источника по порядку формулы сервера → результат.
+   * Бафы и дебаффы одного источника показаны вместе: «+100% − 50% = +50%».
    */
   function chainHtml(cn, unit, dec, compact) {
     dec = dec === undefined ? 1 : dec;
     var u = unit ? ' ' + esc(unit) : '';
     var h = '<div class="chain' + (compact ? ' compact' : '') + '"><div class="cr base"><span>База</span><b>' + fmt(cn.base, dec) + u + '</b></div>';
     cn.steps.forEach(function (s) {
-      var names = s.groups.map(function (g) {
-        var src = RULES.buffSources[g.source || ''];
-        return (g.source ? esc(src.label) + ' ×' + fmt(g.factor, 2) + ': ' : '') + g.items.map(function (b) { return esc(b.label || STAT_LABEL[b.stat] || '') + ' ' + (b.powerFactor || b.classFactor ? fmt(b.baseMagnitude != null ? b.baseMagnitude : b.preClassMagnitude, 1) + '%' + (b.powerFactor ? ' × ' + fmt(b.powerFactor, 2) + ' (' + (b.source === 'style' ? 'сила БИ' : 'сила атрибута') + ')' : '') + (b.classFactor ? ' × ' + fmt(b.classFactor, 2) + ' (' + esc(b.classLabel.toLowerCase()) + ')' : '') + ' = ' : '') + fmt(b.magnitude, 1) + '%'; }).join(', ');
-      }).join('; ');
-      h += '<div class="cr' + (s.factor === 1 ? ' nil' : '') + (s.layer === 'external' ? ' ext' : '') + '"><span>→ ' + esc(cap(s.label)) + '</span><b>' + s.op + ' ' + fmt(s.factor, 3) + '</b>' +
-        '<i>' + (s.factor === 1 ? '—' : fmt(s.after, dec) + u) + '</i>' + (names ? '<em>' + names + '</em>' : '') + '</div>';
+      var src = RULES.buffSources[s.source || ''] || { label: s.source }, own = s.layer === 'external' && s.source && s.source !== 'external' && s.source !== 'artifact';
+      var names = s.items.map(function (b) {
+        return esc(b.label || STAT_LABEL[b.stat] || '') + ' ' + (b.type === 'debuff' ? '−' : '+') + (b.powerFactor || b.classFactor ? fmt(b.baseMagnitude != null ? b.baseMagnitude : b.preClassMagnitude, 1) + '%' + (b.powerFactor ? ' × ' + fmt(b.powerFactor, 2) + ' (' + (b.source === 'style' ? 'сила БИ' : 'сила атрибута') + ')' : '') + (b.classFactor ? ' × ' + fmt(b.classFactor, 2) + ' (' + esc(b.classLabel.toLowerCase()) + ')' : '') + ' = ' : '') + fmt(b.magnitude, 1) + '%';
+      }).join(', ');
+      if (s.mixed) names += '; ' + fmt(s.buffPercent, 1) + '% − ' + fmt(s.debuffPercent, 1) + '% = ' + fmt(s.percent, 1) + '%';
+      h += '<div class="cr' + (s.factor === 1 ? ' nil' : '') + (s.layer === 'external' ? ' ext' : '') + '"><span>→ ' + esc(src.label) + (own ? ' (чужой)' : '') + '</span><b>' + s.op + ' ' + fmt(s.factor, 3) + '</b>' +
+        '<i>' + fmt(s.after, dec) + u + '</i><em>' + names + '</em></div>';
     });
+    if (!cn.steps.length) h += '<div class="cr nil"><span>→ Бонусов нет</span><b>× 1</b><i>—</i></div>';
     return h + '<div class="cr res"><span>= Результат</span><b>' + fmt(cn.value, dec) + u + '</b></div></div>';
   }
-  /** Короткие метки ненулевых звеньев цепочки: «внутр. баф ×1.4». */
+  /** Короткие метки ненулевых звеньев цепочки: «Атрибут ×1.4». */
   function chainTags(cn) {
-    var out = [];
-    cn.steps.forEach(function (s) {
-      s.groups.forEach(function (g) {
-        if (g.factor === 1) return;
-        var src = RULES.buffSources[g.source || ''], lim = s.layer === 'external' || (src && src.affectsLimit);
-        out.push('<span class="tag' + (lim ? ' lim' : '') + '">' + esc(g.source ? src.label : (g.items[0].label || src.label)) + (s.kind === 'debuff' ? ' дебафф' : '') + ' ' + s.op + fmt(g.factor, 2) + '</span>');
-      });
-    });
-    return out.join('');
+    return cn.steps.filter(function (s) { return s.factor !== 1; }).map(function (s) {
+      var src = RULES.buffSources[s.source || ''] || { label: s.source }, lim = s.layer === 'external' || src.affectsLimit;
+      return '<span class="tag' + (lim ? ' lim' : '') + '">' + esc(s.source ? src.label : (s.items[0].label || src.label)) + (s.kind === 'debuff' ? ' дебафф' : '') + ' ' + s.op + fmt(s.factor, 2) + '</span>';
+    }).join('');
   }
 
   /* ================= иконки ================= */
@@ -442,11 +440,12 @@
     ch = chars.filter(function (c) { return c.id === id; })[0] || chars[0];
     prevVals = {};
     loadView();
-    try { history.replaceState(null, '', location.pathname + location.search + '#' + ch.id); } catch (e) { /* file:// */ }
+    try { history.replaceState(null, '', location.pathname + location.search + '#' + encodeURIComponent(ch.id)); } catch (e) { /* file:// */ }
     renderHeader();
     applyPerms();
     buildStats();
     renderAll();
+    syncCalcs();
     if (figure) figure.setCard(cardData());
   }
 
@@ -454,7 +453,16 @@
 
   var TABS = [{ id: 'abilities', label: 'Способности' }, { id: 'calc', label: 'Калькуляторы' }, { id: 'progress', label: 'Прогресс' }, { id: 'rules', label: 'Правила' }];
   var currentTab = 'calc';
-  var calcState = { whatIf: [], target: 3000, strike: null, zone: 'normal', enemyKmh: 60, dist: 2, startSt: 100, endSrc: null, supA: null, supT: null, supR: 1, supP: 2, supTemp: 0, endEntry: 20, endUp: 5, endEvery: 1, endUnit: 'post', endFixed: false, area: 100, volume: 1, curSt: 30, speedRatio: 1 };
+  /** Поля калькуляторов, которые берутся из персонажа: при смене персонажа сбрасываются (null — подставить из карточки). */
+  function ownCalcs() { return { whatIf: [], strike: null, startSt: 100, endSrc: null, endEntry: 20, endUp: 5, endEvery: 1, endUnit: 'post', endFixed: false, supA: null, supT: null, curSt: 30, speedRatio: 1 }; }
+  var calcState = Object.assign({ target: 3000, zone: 'normal', enemyKmh: 60, dist: 2, supR: 1, supP: 2, supTemp: 0, area: 100, volume: 1 }, ownCalcs());
+  var calcFor = null;
+  /** Вызывается при выборе персонажа и после сохранения формы. */
+  function syncCalcs() {
+    if (calcFor !== ch.id) { Object.assign(calcState, ownCalcs()); calcFor = ch.id; return; }
+    calcState.supA = calcState.supT = null;                       // тот же персонаж после правок: AP и траты могли измениться
+    if (calcState.endSrc) { if (endSources().some(function (s) { return s.id === calcState.endSrc; })) applyEndSrc(calcState.endSrc); else calcState.endSrc = null; }
+  }
 
   function openModal(tab) {
     currentTab = tab || currentTab;
@@ -682,10 +690,11 @@
 
     var hero = '<div class="rhero"><div class="rhero-t">Как считается любой стат</div><div class="rchain">' +
       '<span class="rp base"><b>База</b><small>из анкеты</small></span><i>×</i>' +
-      '<span class="rp"><b>Внутр. баф</b><small>атрибут, трейты, стиль</small></span><i>÷</i>' +
-      '<span class="rp neg"><b>Внутр. дебафф</b><small>свои минусы</small></span><i>×</i>' +
-      '<span class="rp"><b>Внешн. баф</b><small>саппорты, артефакты</small></span><i>÷</i>' +
-      '<span class="rp neg"><b>Внешн. дебафф</b><small>враги, аномалии</small></span><i>=</i>' +
+      '<span class="rp"><b>Трейты</b><small>все трейты</small></span><i>×</i>' +
+      '<span class="rp"><b>Стиль</b><small>боевое искусство</small></span><i>×</i>' +
+      '<span class="rp"><b>Артефакты</b><small>все сразу</small></span><i>×</i>' +
+      '<span class="rp"><b>Атрибут</b><small>бафы на себя</small></span><i>×</i>' +
+      '<span class="rp"><b>Внешний</b><small>саппорты, враги</small></span><i>=</i>' +
       '<span class="rp res"><b>Итог</b><small>на экране</small></span></div></div>';
 
     var navHtml = '<nav class="rnav" aria-label="Разделы правил">' + nav.map(function (x) { return '<button type="button" data-rjump="rule-' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</nav>';
@@ -693,12 +702,13 @@
     var g1 = rGroup('calc', 'Расчёт статов') + '<div class="rgrid">' +
       rCard('buffs', 'formula', 'Бафы и дебаффы', 'проценты → множители', '<div class="rsplit">' + rList([
         'Бонус в % становится множителем: ' + c('+150% = ×2,5') + ', ' + c('+10% = ×1,1') + '.',
-        'Внутри одного источника (атрибут, трейты, стиль, артефакт, внешний) проценты <b>складываются</b>: ' + c('+40% и +60% = ×2') + '. Разные источники <b>перемножаются</b>.',
-        'Дебафф <b>делит</b>: дебафф ×1,5 — это ' + c('÷ 1,5') + ', а не «−50%».',
-        'Слои независимы: ' + c('×2') + ' внутренний и ' + c('×1,5') + ' внешний дают ' + c('×3') + '.',
+        'Внутри одного источника (трейты, стиль, артефакты, атрибут, внешний) проценты <b>складываются</b>: ' + c('+40% и +60% = ×2') + '.',
+        'Дебафф из <b>того же</b> источника вычитается: баф 100% и дебафф 50% — это ' + c('100 − 50 = +50%') + ', то есть ' + c('×1,5') + '. Если дебафф больше бафа, остаток делит.',
+        'Дебафф из <b>другого</b> источника делит: баф атрибута 100% и дебафф трейта 50% → ' + c('× 2 ÷ 1,5') + '.',
+        'Разные источники <b>перемножаются</b>: ' + c('×2') + ' от атрибута и ' + c('×1,5') + ' от саппорта дают ' + c('×3') + '.',
         'Реакция наоборот: меньше — лучше. Баф делит мс: ' + c('230 ÷ 1,4 ≈ 164,3 мс') + '.',
         'Пассивные бафы работают в «Пассивных» и «Активных», активные — только в «Активных», постепенные растут с каждым постом боя.'
-      ]) + '<div class="rstack">' + rNote('<b>Пример.</b> База 100%, баф ×2, дебафф ×1,5 → ' + c('100 × 2 ÷ 1,5 = 133,3%')) + rNote('<b>Слои.</b> Внутренний ×2 и внешний ×1,5 → ' + c('×3') + ', а не ×2,5.') + '</div></div>', true) +
+      ]) + '<div class="rstack">' + rNote('<b>Один источник.</b> Атрибут: +100% и −50% → ' + c('1000 × 1,5 = 1500 кг')) + rNote('<b>Разные источники.</b> Атрибут +100%, трейт −50% → ' + c('1000 × 2 ÷ 1,5 = 1333 кг')) + '</div></div>', true) +
       rCard('caps', 'caps', 'Пределы статусов', 'сколько вообще можно набрать', rKv([
         ['Прочность', c('×' + SC.durability.buff) + ' / ' + c('×' + SC.durability.buffTotal), 'бафы: свои / с внешним (артефакт, саппорт) · дебафф до ' + c('÷' + SC.durability.debuff) + ' / ' + c('÷' + SC.durability.debuffTotal)],
         ['Сила атрибута', c('×' + SC.attrPower.buff) + ' / ' + c('×' + SC.attrPower.buffTotal), 'дебафф до ' + c('÷' + SC.attrPower.debuff) + ' / ' + c('÷' + SC.attrPower.debuffTotal)],
@@ -767,7 +777,7 @@
     var g3 = rGroup('body', 'Тело и бой') + '<div class="rgrid">' +
       rCard('limit', 'body', 'Физический предел', 'насколько текущие статы выше максимальных',
         '<div class="rlevels">' + r.limit.levels.map(function (l) { return '<div class="rlv l' + l.level + '"><b>×' + l.multiplier + '</b><span><em>' + esc(l.label) + '</em>' + esc(l.effect) + '</span></div>'; }).join('') + '</div>' +
-        rList(['Превысить предел можно только артефактами и саппортами. Бонусы атрибута, трейтов и стиля на предел не влияют.', 'Каждое физическое пробуждение: ' + c('+1x') + ' к пределам.', esc(r.limit.reactionWarning)])) +
+        rList(['Превысить предел можно только артефактами и саппортами. Бонусы атрибута, трейтов и стиля на предел не влияют.', 'Физическое пробуждение: пределы тела ' + c('×' + r.limit.awakeningMultiplier) + ', то есть ' + c(r.limit.levels.map(function (l) { return '×' + l.multiplier * r.limit.awakeningMultiplier; }).join(' / ')) + '.', esc(r.limit.reactionWarning)])) +
       rCard('durability', 'shield', 'Прочность', 'сила удара × ' + r.durability.punchMultiplier + ', минимум ' + r.durability.minimum + ' кг',
         '<div class="rtiers">' + r.durability.wounds.map(function (w) { return '<span><small>' + esc(w.label) + '</small><b>' + (w.factor < 1 ? '1/' + Math.round(1 / w.factor) : '×' + w.factor) + ' P</b></span>'; }).join('') + '</div>' +
         rList(['Слабые зоны: прочность делится на ' + c('×1,1') + ' и +0,1 за каждую степень; внутренние органы ' + c('×1,2') + ', глаза и перепонки ' + c('×3') + '.',
@@ -1010,7 +1020,7 @@ function allocEditor(a, base, i) {
           return '<details class="ed-acc" data-acc="' + esc(k) + '"' + (open ? ' open' : '') + '><summary>' + title + '</summary><div class="ed-acc-body">' + inner + '</div></details>';
         }
         var nPc = (a.pros || []).length + (a.cons || []).length, nImg = (a.images || []).length;
-        var costSum = [a.entryCost !== null && a.entryCost !== '' ? 'призыв ' + a.entryCost + '%' : '', a.upkeepCost !== null && a.upkeepCost !== '' ? 'поддержание ' + a.upkeepCost + '%' : ''].filter(Boolean).join(', ');
+        var costSum = [a.entryCost !== null && a.entryCost !== '' ? 'призыв ' + esc(a.entryCost) + '%' : '', a.upkeepCost !== null && a.upkeepCost !== '' ? 'поддержание ' + esc(a.upkeepCost) + '%' : ''].filter(Boolean).join(', ');
         var isPers = a.persona === true && !depth, P = abPool(a), otherPers = !depth && !isPers && A.some(function (x) { return x.persona && !x.parentId && x !== a; });
         var persCls = isPers ? '<label class="field ab-pers-cls">Классификация олицетворения<select data-f="' + base + 'classification">' + (function (cur) { return '<option value=""' + (cur ? '' : ' selected') + '>как у атрибута</option>' + Object.keys(RULES.abilities.classifications).map(function (k) { var c = RULES.abilities.classifications[k]; return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc(c.label) + ' — ' + esc(c.short) + '</option>'; }).join(''); })(a.classification || '') + '</select></label>' : '';
         var persRow = depth ? '' : '<label class="chk ab-pers-chk"><input type="checkbox" data-f="' + base + 'persona"' + (isPers ? ' checked' : '') + (otherPers ? ' disabled' : '') + '> Олицетворение атрибута <span class="hint">' + (otherPers ? '(у персонажа уже есть олицетворение)' : '(одно на персонажа; прокачивается от общего AP, по ' + RULES.abilities.personaUpgrade.stepAp + ')') + '</span></label>' + persCls;
@@ -1070,7 +1080,7 @@ function allocEditor(a, base, i) {
       fld('Скорость, км/ч', inp('stats.speed', d.stats.speed, 'number', ' min="0" step="1"')) +
       fld('Реакция, мс', inp('stats.reaction', d.stats.reaction, 'number', ' min="0" step="any"')) +
       fld('Стамина, %', inp('stats.stamina', d.stats.stamina, 'number', ' min="0" step="5"')) +
-      fld('Физ. пробуждения', inp('awakenings', d.awakenings, 'number', ' min="0" step="1"'), '+1x к пределам за каждое') +
+      fld('Физ. пробуждение', '<span class="awaken"><input type="checkbox" data-f="awakenings"' + (E.awakened(d.awakenings) ? ' checked' : '') + '><b class="on">есть</b><b class="off">нет</b></span>', 'пределы тела ×' + RULES.limit.awakeningMultiplier) +
       '</div>' +
       '<details class="ed-more"' + (d.attribute.entryCost || d.attribute.upkeepCost ? ' open' : '') + '><summary>Траты стамины атрибута (необязательно)</summary><div class="row3">' +
       fld('Вход, %', inp('attribute.entryCost', d.attribute.entryCost, 'number', ' min="0" step="1"')) +
@@ -1096,7 +1106,7 @@ function allocEditor(a, base, i) {
       (function () { GU = RULES.abilities.upgrade; GP = RULES.abilities.personaUpgrade || GU; MS = RULES.abilities.methodology.start; MP = RULES.abilities.methodology.persona; return ''; })() +
       '<section class="ed-sec ed-wide" data-etab="abilities"><h3>Способности атрибута</h3><details class="tag-guide"' + (d.abilities.length ? '' : ' open') + '><summary>Как писать способность</summary><p>Описание пиши обычным текстом. Числа, которые должны считаться, вставляй <b>меткой в фигурных скобках</b>: <code>{слово число}</code>. Процент можно заменить множителем: <code>{скорость x2}</code> = <code>{скорость 100%}</code>. На экране метка превратится в готовое значение от текущих статов персонажа; сила атрибута усиливает процент.</p><div class="tg"><div class="tg-h">Статы персонажа</div><div class="tg-r"><span>Сила удара</span><span><code>{сила 50%}</code></span><span class="tg-n">+' + GU.physPercentPerStep + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Сила на подъём</span><span><code>{подъём 50%}</code></span><span class="tg-n">+' + GU.physPercentPerStep + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Скорость</span><span><code>{скорость 50%}</code></span><span class="tg-n">+' + GU.physPercentPerStep + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Реакция</span><span><code>{реакция 50%}</code></span><span class="tg-n">+' + GU.physPercentPerStep + '% за ' + GU.stepAp + ' AP, мс делятся</span></div><div class="tg-r"><span>Прочность</span><span><code>{прочность 50%}</code></span><span class="tg-n">+' + GU.durabilityPercentPerStep + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Все статы</span><span><code>{все 50%}</code></span><span class="tg-n">удар, подъём, скорость, реакция; без прочности. +' + fmt(GU.physPercentPerStep / 4, 1) + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-h">Эффекты на других</div><div class="tg-r"><span>Бафф союзнику</span><span><code>{бафф 30%}</code></span><span class="tg-n">+' + GU.statusPercentPerStep + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Дебафф врагу</span><span><code>{дебафф 30%}</code></span><span class="tg-n">+' + GU.statusPercentPerStep + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Бафф на все статы союзника</span><span><code>{бафф все 20%}</code></span><span class="tg-n">+' + fmt(GU.statusPercentPerStep / 4, 2) + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Дебафф на все статы врага</span><span><code>{дебафф все 20%}</code></span><span class="tg-n">+' + fmt(GU.statusPercentPerStep / 4, 2) + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Бафф силы атрибута / БИ</span><span><code>{бафф атрибута 20%}</code></span><span class="tg-n">+' + GU.attrStatusPercentPerStep + '% за ' + GU.stepAp + ' AP; для БИ — <code>{бафф би 20%}</code></span></div><div class="tg-r"><span>Дебафф силы атрибута / БИ</span><span><code>{дебафф атрибута 20%}</code></span><span class="tg-n">+' + GU.attrStatusPercentPerStep + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-h">Особое</div><div class="tg-r"><span>Уникальный счётчик</span><span><code>{счётчик 100%}</code></span><span class="tg-n">множитель без статов; меняется от силы атрибута. +' + GU.physPercentPerStep + '% за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Нагрев</span><span><code>300 °C</code></span><span class="tg-n">без скобок, просто текстом; меняется от силы атрибута. +' + GU.heatPerStep + ' °C за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Охлаждение</span><span><code>-50 °C</code></span><span class="tg-n">без скобок, со знаком минус. −' + GU.coldPerStep + ' °C за ' + GU.stepAp + ' AP</span></div><div class="tg-r"><span>Дальность / радиус</span><span><code>15 м</code></span><span class="tg-n">без скобок; за 100 AP +15% от нынешней (исходно больше 20 м), +10% (5–20 м), +5% (меньше 5 м)</span></div><div class="tg-r"><span>Ролл</span><span><code>{d6 2}</code> <code>{d100 30}</code></span><span class="tg-n">порог — сколько граней дают успех. d3–d6: +1 за 100 AP, не больше половины кубика; d2 не качается; d100: до +20% от исходного, максимум 70, цена 100–250 AP по порогу</span></div><div class="tg-h">Рост чисел</div><div class="tg-r"><span>Прокачано (было → стало)</span><span><code>{сила 50% → 80%}</code> <code>500 → 600 °C</code></span><span class="tg-n">удобнее через «Прокачка и AP»: AP посчитаются сами</span></div><div class="tg-r"><span>Число не меняется</span><span><code>{= 10 м}</code> <code>{= 3 поста}</code></span><span class="tg-n">кнопка «🔒 не меняется»</span></div><div class="tg-r"><span>Число растёт без единицы</span><span><code>{~ 15 лучей}</code></span><span class="tg-n">кнопка «⚖ масштабировать»</span></div></div><p><b>Подспособность:</b> число в метке — доля от стата родителя: <code>{сила 0.5}</code> = половина силы родителя. Если подспособность добавлена прокачкой, укажи это в счётчике «Подспособности от прокачки» у родителя: каждая отнимет 100 AP (у олицетворения 1000).</p><p><b>Олицетворение атрибута</b> (галочка у основной способности, одно на персонажа) пишется так же, но прокачивается от общего AP: за каждую полную 1000 AP после получения — одно усиление (стат +' + GP.physPercentPerStep + '%, прочность +' + GP.durabilityPercentPerStep + '%, бафф или дебафф физ. статов +' + GP.statusPercentPerStep + '%, силы атрибута / БИ +' + GP.attrStatusPercentPerStep + '%, нагрев +' + GP.heatPerStep + ' °C, охлаждение −' + GP.coldPerStep + ' °C) — это ×5 от прокачки за 100 AP — или одна особенность / подспособность.</p><p><b>Лимиты методички</b> (сайт предупредит в «Прокачке и AP», если исходные числа выше): обычная способность на старте — стат не больше ×2 (+' + MS.physMax + '%), бафф / дебафф до ' + MS.statusMax + '%, нагрев до ' + MS.heatMax + ' °C, охлаждение до ' + MS.coldMin + ' °C, дальность до ' + MS.distanceMaxM + ' м. Олицетворение — +' + MP.physOne + '% в один стат, −' + MP.physStepDown + '% за каждый следующий (все статы +' + MP.physAll + '%), прочность до +' + MP.durabilityMax + '%, без стамины, бафф / дебафф физ. статов до ' + MP.statusMax + '%, силы атрибута / БИ до ' + MP.attrStatusMax + '%, ' + MP.heatMax + ' °C / ' + MP.coldMin + ' °C, до ' + MP.distanceMaxM + ' м.</p><p><b>Числа с единицами</b> (<code>15 м</code>, <code>20 кг</code>, <code>50 км/ч</code>) растут от силы атрибута сами. Чтобы число не росло, выдели его и нажми «🔒 не меняется».</p><p><b>Траты стамины</b> (если не отмечены как фиксированные) снижаются на 5% от изначальных за каждые 100 AP персонажа (и у олицетворения): изначально больше 5% — не ниже 5%, иначе — не ниже 0,5%. Пример: 35% при 200 AP = 31,5%, при 2000 AP = 5%.</p></details>' + abilityRows() + '</section>' +
       // бафы
-      '<section class="ed-sec ed-wide" data-etab="buffs"><h3>Бафы и дебафы</h3><div class="sub">Идут по секторам. Внутри сектора проценты <b>складываются</b> (Режим зверя +50% и Дух зверя +50% = +100%, ×2), сектора <b>перемножаются</b>: <b>Атрибут × Трейты × Стиль × Артефакты × Внешний</b>. Дебафф делит. В каждом секторе добавь эффект, назови его и укажи, что он бафает; «Пассивный» действует всегда, «Активный» — только в режиме «Активные». Артефакты и внешний сектор могут вывести тело за предел.</div>' + buffSectors() + '</section>' +
+      '<section class="ed-sec ed-wide" data-etab="buffs"><h3>Бафы и дебафы</h3><div class="sub">Идут по секторам. Внутри сектора проценты <b>складываются</b> (Режим зверя +50% и Дух зверя +50% = +100%, ×2), сектора <b>перемножаются</b>: <b>Трейты × Стиль × Артефакты × Атрибут × Внешний</b>. Дебафф внутри сектора <b>вычитается</b> (+100% и −50% = +50%), дебафф из другого сектора делит. В каждом секторе добавь эффект, назови его и укажи, что он бафает; «Пассивный» действует всегда, «Активный» — только в режиме «Активные». Артефакты и внешний сектор могут вывести тело за предел.</div>' + buffSectors() + '</section>' +
       '</div>';
     showEdTab();
     body.scrollTop = keep;
@@ -1218,7 +1228,7 @@ function allocEditor(a, base, i) {
       '<ol class="wel-steps">' +
       '<li><b>Нажми «✎ Редактировать».</b> Впиши имя. В «Базовых характеристиках» укажи голые значения из анкеты, без бонусов: сила удара, сила на подъём, скорость, реакция, стамина.</li>' +
       '<li><b>Атрибут и способности.</b> Название и описание атрибута пиши как в анкете. Число стата в способности вставляй меткой: <code>{speed 910%}</code>, <code>{punch 280%}</code>, <code>{durability 150%}</code>. Сайт сам посчитает значение от статов. Траты стамины указываются у каждой способности.</li>' +
-      '<li><b>Одарённость и бафы.</b> В форме выбери одарённость (одна из пяти), затем заполни сектора: Атрибут, Трейты, Стиль, Артефакты, Внешний. В секторе добавь эффект (например «Режим зверя»), укажи, что он бафает, и пассивный он или активный. Внутри сектора проценты складываются, сектора перемножаются. Переключатель «Базовые / Пассивные / Активные» на главном экране пересчитывает статы.</li>' +
+      '<li><b>Одарённость и бафы.</b> В форме выбери одарённость (одна из пяти), затем заполни сектора: Атрибут, Трейты, Стиль, Артефакты, Внешний. В секторе добавь эффект (например «Режим зверя»), укажи, что он бафает, и пассивный он или активный. Внутри сектора проценты складываются (дебаффы вычитаются), сектора перемножаются. Переключатель «Базовые / Пассивные / Активные» на главном экране пересчитывает статы.</li>' +
       '<li><b>Арт, трейты, стили боя.</b> Арт можно загрузить в редакторе, трейты и стили добавляются кнопками «+».</li>' +
       '<li><b>Сохрани данные у себя.</b> Персонажи хранятся только в этом браузере. Нажимай «⬇ Скачать данные», а «⬆ Загрузить» вернёт их на любом устройстве.</li>' +
       '</ol>' +
@@ -1275,26 +1285,38 @@ function allocEditor(a, base, i) {
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
 
+  /** Загрузка из файла. Битые записи пропускаются с сообщением; несохранённые правки в форме — только с согласия. */
   function importCharacters(file) {
     var fr = new FileReader();
+    fr.onerror = function () { toast('Не удалось прочитать файл'); };
     fr.onload = function () {
-      var list;
-      try { list = JSON.parse(fr.result); } catch (e) { toast('Файл не похож на JSON'); return; }
-      if (!Array.isArray(list)) list = [list];
-      list = list.filter(function (c) { return c && typeof c === 'object' && c.stats; }).map(normalize).map(function (c) { delete c.ownerId; delete c.ownerName; return c; });
-      if (!list.length) { toast('В файле нет персонажей'); return; }
+      var raw, list = [], bad = 0;
+      try { raw = JSON.parse(fr.result); } catch (e) { toast('Файл повреждён или это не JSON'); return; }
+      (Array.isArray(raw) ? raw : [raw]).forEach(function (c) {
+        try {
+          if (!c || typeof c !== 'object' || !c.stats || typeof c.stats !== 'object') throw new Error('это не персонаж');
+          c = normalize(c); delete c.ownerId; delete c.ownerName;
+          E.compute(c, RULES, { mode: 'active' });                 // считается без ошибок — значит, карточка откроется
+          list.push(c);
+        } catch (e) { bad++; console.warn('Запись из файла пропущена', e); }
+      });
+      if (!list.length) { toast(bad && Array.isArray(raw) ? 'Ни одного персонажа прочитать не удалось: файл повреждён' : 'В файле нет персонажей'); return; }
+      if (editorDirty() && !confirm('В форме есть несохранённые изменения. Загрузить файл и закрыть форму без сохранения?')) return;
+      var failed = 0, last = null;
       Promise.all(list.map(function (c) {
         var exists = chars.some(function (x) { return x.id === c.id; });
         if (!c.id || (exists && !confirm('Персонаж «' + c.name + '» уже есть. Заменить?'))) c.id = makeId(c.name);
         return Store.put(c).then(function () {
           var i = chars.map(function (x) { return x.id; }).indexOf(c.id);
           if (i === -1) chars.push(c); else chars[i] = c;
-        });
+          last = c.id;
+        }).catch(function (e) { failed++; console.warn('Не удалось сохранить «' + c.name + '»', e); if (list.length === 1) throw e; });
       })).then(function () {
+        if (!last) { toast('Не удалось сохранить персонажей из файла'); return; }
         closeEditor();
-        selectCharacter(list[list.length - 1].id);
-        toast('Импортировано: ' + list.length);
-      });
+        selectCharacter(last);
+        toast('Загружено: ' + (list.length - failed) + (bad ? ', повреждённых пропущено: ' + bad : '') + (failed ? ', не сохранилось: ' + failed : ''));
+      }).catch(function (e) { toast('Не удалось сохранить: ' + e.message); });
     };
     fr.readAsText(file);
   }
@@ -1507,8 +1529,8 @@ function allocEditor(a, base, i) {
     function liteLabel() { lb.querySelector('small').textContent = liteOn() ? 'включён · нажми, чтобы вернуть 3D и эффекты' : 'для слабых телефонов: без 3D, размытия и анимаций'; lb.setAttribute('aria-checked', liteOn() ? 'true' : 'false'); }
     liteLabel();
     lb.addEventListener('click', function () {
-      try { localStorage.setItem('rp-lite', liteOn() ? '0' : '1'); } catch (e) { /* ок */ }
       if (draft && editorDirty() && !confirm('Страница перезагрузится, несохранённые изменения в форме пропадут. Продолжить?')) return;
+      try { localStorage.setItem('rp-lite', liteOn() ? '0' : '1'); } catch (e) { /* ок */ }
       draftSnap = null; location.reload();
     });
     // меню «Данные»: новый персонаж, бэкап, загрузка, справка
@@ -1661,6 +1683,38 @@ function allocEditor(a, base, i) {
 
   /* ================= старт ================= */
 
+  /** Полоса сверху: основное хранилище браузера не ответило. Пустой экран без объяснений выглядит как потеря персонажей. */
+  function storeNote() {
+    var st = Remote ? '' : LocalStore.state(), el = $('#storeNote');
+    if (!st) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'storeNote'; el.className = 'store-note panel'; el.setAttribute('role', 'status');
+      $('#app').parentNode.insertBefore(el, $('#app'));
+      el.addEventListener('click', function (e) {
+        if (e.target.closest('[data-note-close]')) el.remove();
+        if (e.target.closest('[data-note-reload]') && (!editorDirty() || confirm('Несохранённые изменения в форме пропадут. Обновить страницу?'))) { draftSnap = null; location.reload(); }
+      });
+    }
+    el.innerHTML = '<div><b>' + (st === 'slow' ? 'Браузер долго открывает сохранённых персонажей.' : 'Браузер не открыл хранилище персонажей.') + '</b> ' +
+      (st === 'slow' ? 'Они не удалены и появятся, как только он ответит. Помогает закрыть другие вкладки этого сайта.' : 'Если ты уже сохранял персонажей, они не удалены: обнови страницу или перезапусти браузер.') +
+      ' Всё, что сохранишь сейчас, добавится к ним.</div><button type="button" class="mini-btn" data-note-reload>Обновить</button><button type="button" class="close-btn" data-note-close aria-label="Скрыть">✕</button>';
+  }
+  function byCreated(list) { return list.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); }); }
+  function hashId() { var h = location.hash.slice(1); try { return decodeURIComponent(h); } catch (e) { return h; } }   // «#%» — не ошибка, а просто незнакомый адрес
+  /** Хранилище ответило позже: показываем сохранённых персонажей, открытую форму не трогаем. */
+  function onStoreRecover(list) {
+    storeNote();
+    var stored = byCreated(list.map(normalize)), want = wantedId;
+    if (!ch) { recovered = stored; return; }                        // ещё запускаемся: start() возьмёт этот список
+    if (!stored.length) return;
+    var here = stored.some(function (c) { return c.id === ch.id; });
+    if (draft) { chars = here ? stored : stored.concat([ch]); renderHeader(); toast('Персонажи загрузились'); return; }
+    chars = stored;
+    selectCharacter(here ? ch.id : stored.some(function (c) { return c.id === want; }) ? want : stored[0].id);
+    toast('Персонажи загрузились');
+  }
+  var wantedId = '', recovered = null;
+
   function start() {
     if (!RULES || !E) {
       document.body.innerHTML = '<p style="padding:40px;color:#e9d5ff;font-family:sans-serif">Не удалось загрузить data/rules.js или движок.</p>';
@@ -1674,6 +1728,8 @@ function allocEditor(a, base, i) {
     bindEditor();
     figure = window.RPFigure ? window.RPFigure.init({ canvas: $('#figureCanvas'), fallback: $('#figureFallback'), stage: $('#stage'), lite: liteOn() }) : null;
     watchModals();
+    wantedId = hashId();
+    if (!Remote) LocalStore.onRecover(onStoreRecover);
 
     var ready = Remote ? Remote.init().catch(function (e) { console.warn('Supabase: не удалось восстановить вход', e); }) : Promise.resolve();
     ready.then(function () {
@@ -1691,19 +1747,24 @@ function allocEditor(a, base, i) {
         // первый запуск (или хранилище очищено): пустой шаблон; пример Кенос загружается кнопкой в приветствии
         list = [templateCharacter()];
         firstRun = true;
+        if (LocalStore.state()) return list;                        // хранилище не ответило: шаблон не записываем, иначе он потом появится среди персонажей
         return Promise.all(list.map(Store.put)).then(function () { return list; });
       }
       return list.map(normalize);
     }).then(function (list) {
-      chars = list.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
-      var fromHash = decodeURIComponent(location.hash.replace('#', ''));
-      selectCharacter(chars.some(function (c) { return c.id === fromHash; }) ? fromHash : chars[0].id);
+      chars = recovered && recovered.length ? recovered : byCreated(list);
+      storeNote();
+      selectCharacter(chars.some(function (c) { return c.id === wantedId; }) ? wantedId : chars[0].id);
       var q = new URLSearchParams(location.search);
       if (RULES.modes[q.get('mode')]) { view.mode = q.get('mode'); renderAll(); }
       if (TABS.some(function (t) { return t.id === q.get('tab'); })) openModal(q.get('tab'));
       if (q.get('edit') === '1' && canEdit(ch)) openEditor(false);
       var seen = false; try { seen = !!localStorage.getItem('rp-welcome'); } catch (e) { /* ок */ }
-      if (!Remote && firstRun && !seen) showWelcome();
+      if (!Remote && firstRun && !seen && LocalStore.state() !== 'slow') showWelcome();
+    }).catch(function (err) {
+      console.error('Ошибка запуска', err);
+      if (!ch) { chars = [templateCharacter()]; selectCharacter(chars[0].id); }
+      toast('Не всё загрузилось: ' + err.message + '. Обнови страницу');
     });
   }
 

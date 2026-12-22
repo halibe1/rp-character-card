@@ -78,6 +78,7 @@
     "artPower":   { "label": "Сила боевого искусства",    "base": 100, "unit": "%", "scoped": true,  "desc": "То же, что сила атрибута, но для приёмов боевого искусства." },
     "durability": { "label": "Множитель прочности",       "base": 1,   "unit": "кг", "scoped": false, "desc": "Множитель к прочности (сила удара × 3, минимум 1500 кг)." }
   },
+  "startStats": { "punch": 1000, "lift": 200, "speed": 20, "reaction": 200, "stamina": 100 },
   "profileRef": { "punch": 1000, "lift": 200, "speed": 20, "reaction": 200 },
 
   "statusCaps": {
@@ -102,7 +103,7 @@
       { "level": 2, "multiplier": 3, "label": "Уровень 2", "effect": "Разрушение костей, потеря кусков плоти, повреждение мышц и органов" },
       { "level": 3, "multiplier": 5, "label": "Уровень 3", "effect": "Мгновенная смерть" }
     ],
-    "awakeningBonusPerCount": 1,
+    "awakeningMultiplier": 2,
     "reactionWarning": "Реакция выше предела не вредит телу, но тело не успевает за мыслями: персонаж видит атаку, а мышцы отвечают с опозданием."
   },
 
