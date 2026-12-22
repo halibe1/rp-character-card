@@ -1003,6 +1003,32 @@ test('итог считается движком: удар 1200 × 1.5 в «Ак
   const r = run(c, 'active'); near(r.stats.punch.value, 1200 * (1 + 0.5 * 1.3)); near(r.derived.mods.attrPower.scopes.power.value, 130);
 });
 
+section('Быстрый калькулятор');
+const quick = (percents, boost, base) => E.quickStats({ base: base || { punch: 1000, lift: 200, speed: 20, reaction: 200 }, boost, percents }, RULES);
+test('без процентов — база; проценты, а не множители: +150% = ×2,5, −50% = ÷1,5', () => {
+  assert.deepStrictEqual(E.PHYS.map(s => quick({}).stats[s].value), [1000, 200, 20, 200]);
+  near(quick({ punch: { trait: { buff: 150 } } }).stats.punch.value, 2500); near(quick({ punch: { trait: { debuff: 50 } } }).stats.punch.value, 1000 / 1.5);
+});
+test('один источник: 100 − 50 = 50%; разные источники — множители', () => {
+  near(quick({ punch: { style: { buff: 100, debuff: 50 } } }).stats.punch.value, 1500); near(quick({ punch: { style: { buff: 100 }, trait: { debuff: 50 } } }).stats.punch.value, 1000 * 2 / 1.5);
+  near(quick({ punch: { attribute: { buff: 100 }, trait: { buff: 50 }, style: { buff: 10 }, artifact: { buff: 20 }, external: { buff: 30 } } }).stats.punch.value, 1000 * 2 * 1.5 * 1.1 * 1.2 * 1.3);
+});
+test('реакция: баф делит мс, дебафф умножает', () => { near(quick({ reaction: { attribute: { buff: 100 } } }).stats.reaction.value, 100); near(quick({ reaction: { external: { debuff: 50 } } }).stats.reaction.value, 300); });
+test('сила атрибута усиливает процент атрибута, а не множитель: +100% × 2 = +200% (×3, не ×4); без процентов атрибута ничего не меняет', () => {
+  near(quick({ punch: { attribute: { buff: 100 } } }, { buff: 100 }).stats.punch.value, 3000); near(quick({}, { buff: 100 }).stats.punch.value, 1000);
+  near(quick({ punch: { trait: { buff: 100 } } }, { buff: 100 }).stats.punch.value, 2000); near(quick({ punch: { attribute: { buff: 100 } } }, { debuff: 100 }).stats.punch.value, 1500);
+  const c = quick({ punch: { attribute: { buff: 100 } } }, { buff: 900 }); near(c.boost.factor, 3.5); assert.ok(c.boost.capped); near(c.stats.punch.value, 4500);
+});
+test('считает так же, как карточка персонажа', () => {
+  const c = { stats: { punch: 1200, lift: 300, speed: 45, reaction: 180, stamina: 100 }, attribute: {}, buffs: [['punch', 'attribute', 'buff', 80], ['punch', 'attribute', 'debuff', 20], ['punch', 'artifact', 'buff', 60], ['reaction', 'trait', 'buff', 30], ['speed', 'external', 'debuff', 25], ['attrPower', 'artifact', 'buff', 40]].map(b => ({ stat: b[0], source: b[1], type: b[2], percent: b[3], mode: 'active' })) };
+  const q = quick({ punch: { attribute: { buff: 80, debuff: 20 }, artifact: { buff: 60 } }, reaction: { trait: { buff: 30 } }, speed: { external: { debuff: 25 } } }, { buff: 40 }, c.stats), r = run(c, 'active');
+  E.PHYS.forEach(s => near(q.stats[s].value, r.stats[s].value));
+});
+test('поле процентов: сумма, запятая, знак %, минус; непонятное — null', () => {
+  [['', 0], ['150', 150], ['+40%', 40], ['2,5', 2.5], ['40 + 60', 100], ['100−50', 50], ['1 000', 1000], ['-50', -50], ['абв', null], ['40+', null], ['1,2,3', null], [null, 0]].forEach(x => assert.strictEqual(E.sumPercents(x[0]), x[1], String(x[0])));
+  near(quick({ punch: { trait: { buff: -50 } } }).stats.punch.value, 1000 / 1.5); near(quick({ punch: { trait: { debuff: -50 } } }).stats.punch.value, 1000 / 1.5);
+});
+
 section('Модель: файлы от других игроков и битые данные');
 global.window.RPEngine = E;
 require('../js/model.js');

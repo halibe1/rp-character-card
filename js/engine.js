@@ -1100,7 +1100,38 @@
       personificationProgress: Math.min(1, ap / A.personification), staminaFactor: apReduction(ap, rules) };
   }
 
+  /* ---------- быстрый калькулятор ---------- */
+
+  var QUICK_SOURCES = ['trait', 'style', 'artifact', 'attribute', 'external'];   // порядок множителей в формуле
+  /** Число из поля калькулятора: "150", "+40%", "2,5", "1 000", сумма "40+60−10". Пусто — 0, непонятное — null. */
+  function sumPercents(text) {
+    var s = String(text === null || text === undefined ? '' : text).replace(/[\s\u00a0\u202f%]/g, '').replace(/[−–—]/g, '-');
+    if (!s) return 0;
+    if (!/^[+-]?\d+(?:[.,]\d+)?(?:[+-]\d+(?:[.,]\d+)?)*$/.test(s)) return null;
+    return s.match(/[+-]?\d+(?:[.,]\d+)?/g).reduce(function (a, x) { return a + pnum(x); }, 0);
+  }
+  /**
+   * Статы по голой базе и процентам, без персонажа. Считает compute(), поэтому правила те же, что у карточки:
+   * внутри источника баф − дебафф, между источниками множители; сила атрибута усиливает проценты атрибута, а не его множитель.
+   *   input = { base: { punch … }, boost: { buff, debuff }, percents: { punch: { trait: { buff, debuff } … } } }
+   */
+  function quickStats(input, rules) {
+    var buffs = [];
+    function add(stat, source, p) {
+      // минус в поле «бафф» — это дебафф; в поле «дебафф» знак не важен
+      var b = num(p && p.buff, 0), d = Math.abs(num(p && p.debuff, 0)) + (b < 0 ? -b : 0);
+      if (b > 0) buffs.push({ stat: stat, source: source, mode: 'active', type: 'buff', percent: b });
+      if (d > 0) buffs.push({ stat: stat, source: source, mode: 'active', type: 'debuff', percent: d });
+    }
+    add('attrPower', 'external', input.boost);
+    PHYS.forEach(function (s) { QUICK_SOURCES.forEach(function (src) { add(s, src, ((input.percents || {})[s] || {})[src]); }); });
+    var r = compute({ stats: input.base || {}, buffs: buffs }, rules, { mode: 'active' }), pw = r.derived.mods.attrPower.scopes.power, out = {};
+    PHYS.forEach(function (s) { var cn = r.stats[s].chain; out[s] = { base: cn.base, value: cn.value, steps: cn.steps }; });
+    return { stats: out, boost: { factor: pw.value / rules.modifiers.attrPower.base, capped: pw.capped ? pw.capped.hit : null } };
+  }
+
   var api = {
+    quickStats: quickStats, sumPercents: sumPercents, QUICK_SOURCES: QUICK_SOURCES,
     compute: compute, awakened: awakened, abilityStats: abilityStats, abilityTargets: abilityTargets, chain: chain, normBuff: normBuff, layerOf: layerOf, normalizeBuffs: normalizeBuffs, stackFactor: stackFactor,
     pressure: pressure, waterRun: waterRun, reactionCheck: reactionCheck, structureCast: structureCast,
     attributeEndurance: attributeEndurance, staminaEndurance: staminaEndurance, castTime: castTime, staminaRecovery: staminaRecovery, woundsAgainst: woundsAgainst,
