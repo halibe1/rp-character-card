@@ -192,10 +192,10 @@
 
   /* ---------- предел ---------- */
 
-  function limitZone(ratio, limitFactor, rules) {
+  function limitZone(ratio, limitBonus, rules) {
     var zone = { level: 0, label: ratio > 1 ? 'Сверх нормы' : 'Безопасно', effect: ratio > 1 ? 'Выше естественного максимума, но ниже порога травм' : 'В пределах тела' };
     rules.limit.levels.forEach(function (l) {
-      if (ratio >= l.multiplier * limitFactor) zone = { level: l.level, label: l.label, effect: l.effect };
+      if (ratio >= l.multiplier + limitBonus) zone = { level: l.level, label: l.label, effect: l.effect };
     });
     return zone;
   }
@@ -356,18 +356,18 @@
     d.stamina = attributeEndurance(ch, rules, { max: S('stamina'), ap: num(ch.ap, 0) });
 
     /* предел */
-    var limitFactor = awakened(ch.awakenings) ? rules.limit.awakeningMultiplier : 1;   // физическое пробуждение удваивает пределы тела
+    var limitBonus = awakened(ch.awakenings) ? rules.limit.awakeningBonus : 0;   // физическое пробуждение: пределы тела +1x
     var perStat = {}, worst = null;
     PHYS.forEach(function (s) {
-      var st = stats[s], z = limitZone(st.limitRatio, limitFactor, rules);
+      var st = stats[s], z = limitZone(st.limitRatio, limitBonus, rules);
       perStat[s] = { ratio: st.limitRatio, zone: z, natural: st.natural, current: st.value, harmless: s === 'reaction' };
       if (s !== 'reaction' && (!worst || st.limitRatio > worst.ratio)) worst = { stat: s, ratio: st.limitRatio, zone: z };
     });
-    var thresholds = rules.limit.levels.map(function (l) { return { level: l.level, at: l.multiplier * limitFactor, label: l.label, effect: l.effect }; });
+    var thresholds = rules.limit.levels.map(function (l) { return { level: l.level, at: l.multiplier + limitBonus, label: l.label, effect: l.effect }; });
     d.limit = {
-      perStat: perStat, worst: worst, thresholds: thresholds, limitFactor: limitFactor,
+      perStat: perStat, worst: worst, thresholds: thresholds, limitBonus: limitBonus,
       reactionWarning: perStat.reaction.ratio > 1 ? rules.limit.reactionWarning : null,
-      formula: 'нагрузка = текущее ÷ естественный максимум (все бафы, кроме артефактов и внешних). Пороги: ' + thresholds.map(function (t) { return '×' + t.at; }).join(' / ') + (limitFactor > 1 ? ' (×' + limitFactor + ' за физическое пробуждение)' : '')
+      formula: 'нагрузка = текущее ÷ естественный максимум (все бафы, кроме артефактов и внешних). Пороги: ' + thresholds.map(function (t) { return '×' + t.at; }).join(' / ') + (limitBonus ? ' (+' + limitBonus + 'x за физическое пробуждение)' : '')
     };
 
     /* прогресс */

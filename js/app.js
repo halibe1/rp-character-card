@@ -624,7 +624,7 @@
     var g3 = rGroup('body', 'Тело и бой') + '<div class="rgrid">' +
       rCard('limit', 'body', 'Физический предел', 'насколько текущие статы выше максимальных',
         '<div class="rlevels">' + r.limit.levels.map(function (l) { return '<div class="rlv l' + l.level + '"><b>×' + l.multiplier + '</b><span><em>' + esc(l.label) + '</em>' + esc(l.effect) + '</span></div>'; }).join('') + '</div>' +
-        rList(['Превысить предел можно только артефактами и саппортами. Бонусы атрибута, трейтов и стиля на предел не влияют.', 'Физическое пробуждение: пределы тела ' + c('×' + r.limit.awakeningMultiplier) + ', то есть ' + c(r.limit.levels.map(function (l) { return '×' + l.multiplier * r.limit.awakeningMultiplier; }).join(' / ')) + '.', esc(r.limit.reactionWarning)])) +
+        rList(['Превысить предел можно только артефактами и саппортами. Бонусы атрибута, трейтов и стиля на предел не влияют.', 'Физическое пробуждение делает персонажа одарённым и улучшает форму тела. Пределы получают ' + c('+' + r.limit.awakeningBonus + 'x') + ', то есть ' + c(r.limit.levels.map(function (l) { return '×' + (l.multiplier + r.limit.awakeningBonus); }).join(' / ')) + '.', esc(r.limit.reactionWarning)])) +
       rCard('durability', 'shield', 'Прочность', 'сила удара × ' + r.durability.punchMultiplier + ', минимум ' + r.durability.minimum + ' кг',
         '<div class="rtiers">' + r.durability.wounds.map(function (w) { return '<span><small>' + esc(w.label) + '</small><b>' + (w.factor < 1 ? '1/' + Math.round(1 / w.factor) : '×' + w.factor) + ' P</b></span>'; }).join('') + '</div>' +
         rList(['Слабые зоны: прочность делится на ' + c('×1,1') + ' и +0,1 за каждую степень; внутренние органы ' + c('×1,2') + ', глаза и перепонки ' + c('×3') + '.',
@@ -927,7 +927,7 @@ function allocEditor(a, base, i) {
       fld('Скорость, км/ч', inp('stats.speed', d.stats.speed, 'number', ' min="0" step="1"')) +
       fld('Реакция, мс', inp('stats.reaction', d.stats.reaction, 'number', ' min="0" step="any"')) +
       fld('Стамина, %', inp('stats.stamina', d.stats.stamina, 'number', ' min="0" step="5"')) +
-      fld('Физ. пробуждение', '<span class="awaken"><input type="checkbox" data-f="awakenings"' + (E.awakened(d.awakenings) ? ' checked' : '') + '><b class="on">есть</b><b class="off">нет</b></span>', 'пределы тела ×' + RULES.limit.awakeningMultiplier) +
+      fld('Физ. пробуждение', '<span class="awaken"><input type="checkbox" data-f="awakenings"' + (E.awakened(d.awakenings) ? ' checked' : '') + '><b class="on">есть</b><b class="off">нет</b></span>', 'пределы тела +' + RULES.limit.awakeningBonus + 'x: ' + RULES.limit.levels.map(function (l) { return '×' + (l.multiplier + RULES.limit.awakeningBonus); }).join(' / ')) +
       '</div>' +
       '<details class="ed-more"' + (d.attribute.entryCost || d.attribute.upkeepCost ? ' open' : '') + '><summary>Траты стамины атрибута (необязательно)</summary><div class="row3">' +
       fld('Вход, %', inp('attribute.entryCost', d.attribute.entryCost, 'number', ' min="0" step="1"')) +

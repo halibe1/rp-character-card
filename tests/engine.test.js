@@ -1051,11 +1051,11 @@ test('начальные статы: 1000 кг, 200 кг, 20 км/ч, 200 мс; 
   assert.deepStrictEqual(clone(M.normalize({}).stats), S); assert.deepStrictEqual(clone(M.normalize({ id: 'hero-1', name: 'Новый герой', stats: old }).stats), S);
   [{ id: 'hero-1', name: 'Рин' }, { id: 'hero-1', name: 'Новый герой', updatedAt: 5 }].forEach(x => assert.deepStrictEqual(clone(M.normalize(Object.assign({ stats: old }, x)).stats), old));
 });
-test('физическое пробуждение — есть или нет: пороги вдвое выше, старые 2 и 3 читаются как «есть»', () => {
+test('физическое пробуждение — есть или нет: пределы +1x, старые 2 и 3 читаются как «есть»', () => {
   const at = v => { const c = clone(KENOS); c.awakenings = v; return run(c, 'base').derived.limit.thresholds.map(t => t.at); };
-  assert.deepStrictEqual(at(0), [2, 3, 5]); assert.deepStrictEqual(at(false), [2, 3, 5]); [1, true, 3, '2'].forEach(v => assert.deepStrictEqual(at(v), [4, 6, 10]));
+  assert.deepStrictEqual(at(0), [2, 3, 5]); assert.deepStrictEqual(at(false), [2, 3, 5]); [1, true, 3, '2'].forEach(v => assert.deepStrictEqual(at(v), [3, 4, 6]));
   const zone = (v, p) => { const c = clone(KENOS); c.awakenings = v; c.buffs = [{ id: 'x', source: 'artifact', mode: 'passive', stat: 'punch', type: 'buff', percent: p, enabled: true }]; const w = run(c, 'passive').derived.limit.worst; return [w.ratio, w.zone ? w.zone.level : 0]; };
-  assert.deepStrictEqual([zone(0, 200), zone(1, 200), zone(1, 300), zone(1, 500), zone(0, 400), zone(1, 400)].map(x => x[1]), [2, 0, 1, 2, 3, 1]);
+  assert.deepStrictEqual([zone(0, 100), zone(1, 100), zone(0, 200), zone(1, 200), zone(1, 300), zone(0, 400), zone(1, 400), zone(1, 500)].map(x => x[1]), [1, 0, 2, 1, 2, 3, 2, 3]);
   [[0, 0], [undefined, 0], [false, 0], ['x', 0], [1, 1], [true, 1], [3, 1], ['2', 1]].forEach(x => assert.strictEqual(M.normalize({ awakenings: x[0] }).awakenings, x[1]));
   [[true, 1], [false, 0], [2, 1], [0, 0], ['есть', 1], ['нет', 0]].forEach(x => assert.strictEqual(conv({ name: 'X', awakening: x[0] }).character.awakenings, x[1])); assert.strictEqual(conv({ name: 'X', awakenings: 2 }).character.awakenings, 1); assert.ok(!('awakenings' in conv({ name: 'X', awakening: null }).character));
 });
