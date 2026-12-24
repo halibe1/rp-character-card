@@ -411,18 +411,16 @@
    * (порядковый номер в списке; {{…}} без номера — от этой же способности). Какой стат взять, говорят слова сразу после метки.
    */
   var REF_WORDS = [['lift', /(?:^|\s)(?:сил[аы]\s+на\s+подъ[её]м|подъ[её]ма?(?![а-яё])|lift)/], ['punch', /(?:^|\s)(?:сил[аы](?![а-яё])|удара?(?![а-яё])|punch)/], ['speed', /(?:^|\s)(?:скорост[ьи]|speed)/], ['reaction', /(?:^|\s)(?:реакци[яи]|reaction)/], ['durability', /(?:^|\s)(?:прочност[ьи]|durability)/]];
-  var REF_OWNER = /(?:^|\s)(?:атрибута|би|боевого|персонажа|пользователя|владельца|хозяина|носителя|моей|моего|вашей|вашего)(?![а-яё])/;
-  /** undefined — обычная метка; null — двойные скобки не поняты (останутся текстом); { start, end, no, key } — key '' значит «стат не назван». */
+  /** undefined — обычная метка; { start, end, no, key } — key '' значит «стат не назван»; bad — почему метка не считается (останется текстом). */
   function tagRef(text, start, end, key, defs) {
     var open = /\{\s*(\d{0,2})\s*$/.exec(text.slice(0, start)), close = /^\s*\}/.exec(text.slice(end));
     if (!open || !close) return undefined;
     var e = end + close[0].length, w = /^[ \t]*(?:раза?[ \t]+)?(?:от|from)[ \t]+([а-яёa-z][а-яёa-z -]*)/i.exec(text.slice(e)), ref = { start: open.index, end: e, no: open[1] === '' ? null : parseInt(open[1], 10), key: '' };
-    if (!key) return null;
+    if (!key) { ref.bad = 'двойные скобки работают только со статами: сила, подъём, скорость, реакция, прочность'; return ref; }
     if (w) {
       var s = w[1].toLowerCase(), best = -1;
-      if (REF_OWNER.test(s)) return null;
       REF_WORDS.forEach(function (r) { var m = r[1].exec(s); if (m && (best === -1 || m.index < best)) { best = m.index; ref.key = r[0]; } });
-      if (ref.key && defs[ref.key].unit !== defs[key].unit) return null;   // кг от км/ч не посчитать
+      if (ref.key && defs[ref.key].unit !== defs[key].unit) ref.bad = '«' + defs[key].label + '» (' + defs[key].unit + ') нельзя посчитать от «' + defs[ref.key].label + '» (' + defs[ref.key].unit + '): единицы разные';
     }
     return ref;
   }
@@ -493,9 +491,9 @@
       var isAll = !key && !effKind && ALL_WORDS.indexOf(nm0) !== -1;
       if (!key && !effKind && !isAll) continue;
       var ref = tagRef(text, m.index, re.lastIndex, key, defs), from = ref ? ref.start : m.index;
-      if (ref === null) continue;
       if (ref) re.lastIndex = ref.end;
       if (from > last) segs.push({ text: text.slice(last, from) });
+      if (ref && ref.bad) { segs.push({ text: text.slice(from, ref.end), missing: true, why: ref.bad }); last = ref.end; continue; }
       if (isAll) {
         // «все статы»: метка раскрывается в бафф на сила удара, подъём, скорость и реакцию (прочность не входит)
         var mk = tagMark(m), nv0 = pnum(m[3]), nv = m[6] ? pnum(m[6]) : nv0;
@@ -878,7 +876,7 @@
           if (!key && !ek && pw.length > 1 && eff[pw[0]] && ALL_AFTER.indexOf(pw.slice(1).join(' ')) !== -1) { ek = eff[pw[0]]; effAll = true; }
           var isAll = !key && !ek && ALL_WORDS.indexOf(nm0) !== -1;
           if (!key && !ek && !isAll) continue;
-          var ref = tagRef(text, m.index, re.lastIndex, key, defs); if (ref === null) continue;
+          var ref = tagRef(text, m.index, re.lastIndex, key, defs); if (ref && ref.bad) continue;
           var pool = ek ? (effAll ? 'statusAll' : (effects[ek].pool || 'status')) : isAll ? 'all' : key;
           var label = ek ? effects[ek].label + (effAll ? ' (все статы)' : '') : isAll ? 'Все статы' : defs[key].label + (ref ? ' (от способности' + (ref.no ? ' №' + ref.no : '') + ')' : '');
           var mk = tagMark(tm), f2 = pnum(tm[3]);
@@ -912,6 +910,14 @@
     else s = '{~ ' + it.scopeWord + f + (same ? '' : ' → ' + t) + it.rest + '}';
     return text.slice(0, it.start) + s + text.slice(it.end);
   }
+  /** Метки, которые не посчитались, и почему: { id способности: [{ src, why }] }. Для подсказки в форме, до сохранения. */
+  function abilityIssues(ch, rules) {
+    var out = {};
+    compute(ch, rules, { mode: 'base' }).derived.abilities.forEach(function (a) {
+      [a.segments].concat(a.pros, a.cons).forEach(function (sg) { sg.forEach(function (s) { if (s.missing && s.why) (out[a.id] = out[a.id] || []).push({ src: s.text, why: s.why }); }); });
+    });
+    return out;
+  }
   function abilityStats(list, user, power, ap, rules, attrCls) {
     var rootRules = rules;
     var defs = rules.abilities.stats, items = (list || []).filter(function (a) { return a && a.id; });
@@ -927,14 +933,18 @@
     }
     /**
      * Откуда берёт число {1{…}}: { line, no, name }. В своей способности — ближайшая метка этого стата выше по тексту, иначе ниже; в чужой — первая.
-     * Стат не назван: такой же, как у метки, иначе сила удара (обычные метки, не ссылки).
+     * Стат не назван: такой же, как у метки, иначе для кг сила удара; обычные метки важнее тех, что сами считаются от способности.
+     * Не нашлось: { why } — объяснение для карточки и формы.
      */
     function refSource(line, ref, selfId) {
-      var ix = ref.no === null ? items.map(function (x) { return x.id; }).indexOf(selfId) : ref.no - 1, t = items[ix], r = t && done[t.id]; if (!r) return null;
+      var ix = ref.no === null ? items.map(function (x) { return x.id; }).indexOf(selfId) : ref.no - 1, t = items[ix], r = t && done[t.id];
+      if (!r) return { why: 'способности №' + ref.no + ' нет: всего их ' + items.length };
       var list = r.lines, at = list.indexOf(line); if (at !== -1) list = list.slice(0, at).reverse().concat(list.slice(at + 1));
-      function by(key, plain) { return list.filter(function (l) { return l.key === key && !(plain && l.refNo !== undefined) && !(plain && pending.some(function (p) { return p.line === l; })); })[0]; }
-      var s = ref.key ? by(ref.key) : by(line.key, true) || (line.unit === defs.punch.unit ? by('punch', true) : null);
-      return s ? { line: s, no: ix + 1, name: r.name } : null;
+      function by(key, any) { return list.filter(function (l) { return l.key === key && (any || !l.isRef); })[0]; }
+      var kg = line.unit === defs.punch.unit, s = ref.key ? by(ref.key, true) : by(line.key) || (kg && by('punch')) || by(line.key, true) || (kg && by('punch', true));
+      if (s) return { line: s, no: ix + 1, name: r.name };
+      var need = defs[ref.key || line.key], own = t.id === selfId;
+      return { why: 'в ' + (own ? 'этой же способности' : 'способности') + ' №' + (ix + 1) + (r.name ? ' «' + r.name + '»' : '') + ' нет ' + (own ? 'другой ' : '') + 'метки «' + need.label + '», считать не от чего. Добавь в её описание, например, {' + (need.aliases && need.aliases.filter(function (x) { return /^[а-яё]+$/.test(x); })[0] || need.label.toLowerCase()) + ' x1.5}' };
     }
 
     function build(a) {
@@ -965,13 +975,13 @@
           lines.push(el);
           return { line: el };
         }
-        var def = defs[tk.key], pool = tk.viaAll ? 'all' : tk.key, low = !!def.betterLower, line = { key: tk.key, pool: pool, label: def.label, unit: def.unit, src: tk.src, viaAll: !!tk.viaAll, betterLower: low };
+        var def = defs[tk.key], pool = tk.viaAll ? 'all' : tk.key, low = !!def.betterLower, line = { key: tk.key, pool: pool, label: def.label, unit: def.unit, src: tk.src, viaAll: !!tk.viaAll, betterLower: low, isRef: !!tk.ref };
         if (tk.ref) {
           // процент у основной способности — прибавка (50% = ×1,5), у подспособности — доля; без знака — множитель
           var rk = function (v) { return tk.mark === '%' ? (parent ? 0 : 1) + v / 100 : v; };
           setK(line, rk(tk.num0), rk(tk.num), def.label);
-          pending.push({ id: a.id, line: line, src: tk.src, fill: function () {
-            var s = refSource(line, tk.ref, a.id); if (!s || s.line.value === undefined) return false;
+          pending.push({ id: a.id, line: line, src: tk.src, why: function () { return refSource(line, tk.ref, a.id).why || 'метки ссылаются друг на друга по кругу'; }, fill: function () {
+            var s = refSource(line, tk.ref, a.id); if (!s.line || s.line.value === undefined) return false;
             line.own = true; line.refLabel = s.line.label; line.refNo = s.no; line.refName = s.name;
             fromBase(line, s.line.value, ' (от показателя «' + s.line.label + '» способности №' + s.no + ')'); return true;
           } });
@@ -980,13 +990,14 @@
         }
         if (parent) {
           var pl = parent.lines.filter(function (l) { return l.key === tk.key; })[0];
-          if (!pl) return { text: tk.src, missing: true };
+          var noStat = 'у способности «' + parent.name + '», к которой относится эта подспособность, нет метки «' + def.label + '»: доля считается от неё';
+          if (!pl) return { text: tk.src, missing: true, why: noStat };
           var kOf = function (v) { return tk.mark === '%' ? v / 100 : v; };
           setK(line, kOf(tk.num0), kOf(tk.num), tk.viaAll ? 'Все статы' : def.label, tk.viaAll && !tk.allFirst);
           line.child = true; line.parentName = parent.name;
           var note = ' (от «' + parent.name + '»)';
           if (pl.value !== undefined) fromBase(line, pl.value, note);
-          else pending.push({ id: a.id, line: line, src: tk.src, fill: function () { if (pl.value === undefined) return false; fromBase(line, pl.value, note); return true; } });
+          else pending.push({ id: a.id, line: line, src: tk.src, why: function () { return noStat; }, fill: function () { if (pl.value === undefined) return false; fromBase(line, pl.value, note); return true; } });
         } else {
           var pcOf = function (v) { return tk.mark === 'x' ? (v - 1) * 100 : v; }, pct = pcOf(tk.num0);
           var F = power.scopes[def.scope].value / power.base;
@@ -1033,9 +1044,10 @@
       if (left.length === pending.length) break;
       pending = left;
     }
+    pending.forEach(function (p) { p.reason = p.why(); });
     pending.forEach(function (p) {   // нет такой способности или стата, либо ссылки по кругу: метка остаётся текстом
       var r = done[p.id]; r.lines.splice(r.lines.indexOf(p.line), 1);
-      [r.segments].concat(r.pros, r.cons).forEach(function (sg) { sg.forEach(function (s, i) { if (s.line === p.line) sg[i] = { text: p.src, missing: true }; }); });
+      [r.segments].concat(r.pros, r.cons).forEach(function (sg) { sg.forEach(function (s, i) { if (s.line === p.line) sg[i] = { text: p.src, missing: true, why: p.reason }; }); });
     });
     // подспособности, добавленные прокачкой (счётчик subCount), стоят по шагу прокачки каждая: 100 AP, у олицетворения 1000
     out.forEach(function (r) {
@@ -1215,7 +1227,7 @@
   }
 
   var api = {
-    renumberRefs: renumberRefs,
+    renumberRefs: renumberRefs, abilityIssues: abilityIssues,
     quickStats: quickStats, sumPercents: sumPercents, QUICK_SOURCES: QUICK_SOURCES,
     compute: compute, awakened: awakened, abilityStats: abilityStats, abilityTargets: abilityTargets, chain: chain, normBuff: normBuff, layerOf: layerOf, normalizeBuffs: normalizeBuffs, stackFactor: stackFactor,
     pressure: pressure, waterRun: waterRun, reactionCheck: reactionCheck, structureCast: structureCast,

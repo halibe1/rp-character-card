@@ -63,6 +63,7 @@
     function segHtml(segments, a) {
       return segments.map(function (s) {
         if (s.line) return numHtml(s.line, a);
+        if (s.missing && s.why) return '<span class="ab-bad"' + tipAttr('Метка не посчиталась', null, esc(s.why) + '.') + '>' + esc(s.text) + '</span>';
         if (s.temp) {
           var tp = s.temp, cold = tp.key === 'cold', shown = (tp.plus && tp.value >= 0 ? '+' : '') + fmt(tp.value, Math.abs(tp.value - Math.round(tp.value)) < 1e-9 ? 0 : 1).replace('-', '−') + tp.suffix;
           if (!tp.gain && !tp.capped && Math.abs((tp.power || 1) - 1) < 1e-9) return esc((tp.plus ? '+' : '') + fmt(tp.num, tp.num % 1 ? 1 : 0).replace('-', '−') + tp.suffix);

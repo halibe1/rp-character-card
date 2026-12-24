@@ -739,7 +739,7 @@
   }
   function closeEditor() { $('#editor').hidden = true; draft = null; draftSnap = null; document.body.style.overflow = ''; hideTip(); }
   /** Есть ли в форме несохранённые правки (сравниваем с тем, что было при открытии). */
-  var draftSnap = null;
+  var draftSnap = null, refWarnTimer = 0;
   function editorDirty() { return !!draft && draftSnap !== null && JSON.stringify(draft) !== draftSnap; }
   /** Закрыть форму по ✕, «Отмена», Esc или клику мимо — с вопросом, если есть несохранённые правки. */
   function askCloseEditor() {
@@ -762,6 +762,16 @@ function abPool(a) {
   var pers = a.persona === true && !a.parentId, R = E.abilityRules(RULES, a, draft && draft.attribute ? draft.attribute.classification : 'universal'), U = R.abilities.upgrade;
   var pool = pers ? E.personaPool(draft ? draft.ap : 0, a.personaAp, RULES) : parseFloat(a.ap) || 0;
   return { persona: pers, rules: R, U: U, pool: pool, sub: Math.max(0, Math.floor(parseFloat(a.subCount) || 0)) * U.stepAp };
+}
+/** Метки, которые не посчитаются: показываем в форме сразу, с причиной. */
+function showRefWarns() {
+  var boxes = $$('#editorBody [data-ref-warn]'), all = {};
+  if (!draft || !boxes.length) return;
+  try { all = E.abilityIssues(Object.assign(blankCharacter(), { abilities: draft.abilities }), RULES); } catch (e) { all = {}; }
+  boxes.forEach(function (b) {
+    var a = draft.abilities[+b.getAttribute('data-ref-warn')], list = (a && all[a.id]) || [];
+    b.innerHTML = list.length ? '<div class="meth-warn"><b>⚠ Не считается:</b> ' + list.map(function (x) { return '<code>' + esc(x.src) + '</code> — ' + esc(x.why); }).join('; ') + '.</div>' : '';
+  });
 }
 function upgItems(a) { return E.scanUpgradable(a, abPool(a).rules); }
 /** Итог прокачки в форме: сколько AP ушло (считается из «было → стало»), сколько свободно. */
@@ -875,7 +885,7 @@ function allocEditor(a, base, i) {
         var out = '<div class="ab-edit' + (depth ? ' sub' : '') + (isPers ? ' persona' : '') + '">' +
           '<div class="ab-edit-h"><span class="ab-tag" title="Номер для метки в двойных скобках: {' + (i + 1) + '{прочность x1.5}} от силы">№' + (i + 1) + '</span>' + (depth ? '<span class="ab-tag">подспособность</span>' : isPers ? '<span class="ab-tag persona">✦ олицетворение</span>' : '') + '<div class="row">' + inp(base + 'name', a.name, 'text', ' placeholder="' + (depth ? 'Название подспособности' : 'Название способности') + '" aria-label="Название"') + '<button type="button" class="x" data-del="abilities.' + i + '" aria-label="Удалить">✕</button></div>' + persRow + '</div>' +
           acc('desc', 'Описание',
-            '<textarea data-f="' + base + 'description" rows="' + (depth ? 4 : 6) + '" placeholder="Описание. Число вставляй меткой, например: Скорость зеркала — {speed 910%} от скорости персонажа" aria-label="Описание">' + esc(a.description) + '</textarea>' +
+            '<textarea data-f="' + base + 'description" rows="' + (depth ? 4 : 6) + '" placeholder="Описание. Число вставляй меткой, например: Скорость зеркала — {speed 910%} от скорости персонажа" aria-label="Описание">' + esc(a.description) + '</textarea><div data-ref-warn="' + i + '"></div>' +
             '<div class="row ab-marks"><span class="hint">выдели число в тексте:</span><button type="button" class="mini-btn" data-wrap="=" data-target="' + base + 'description" title="Число не будет расти от силы атрибута">🔒 не меняется</button>' +
             '<button type="button" class="mini-btn" data-wrap="~" data-target="' + base + 'description" title="Число без единицы тоже будет расти от силы атрибута">⚖ масштабировать</button></div>', true) +
           acc('pc', 'Плюсы и минусы <small>' + (nPc ? nPc + ' шт.' : 'нет') + '</small>', pcEditor(a, base, i), false) +
@@ -957,6 +967,7 @@ function allocEditor(a, base, i) {
       '<section class="ed-sec ed-wide" data-etab="buffs"><h3>Бафы и дебафы</h3><div class="sub">Идут по секторам. Внутри сектора проценты <b>складываются</b> (Режим зверя +50% и Дух зверя +50% = +100%, ×2), сектора <b>перемножаются</b>: <b>Трейты × Стиль × Артефакты × Атрибут × Внешний</b>. Дебафф внутри сектора <b>вычитается</b> (+100% и −50% = +50%), дебафф из другого сектора делит. В каждом секторе добавь эффект, назови его и укажи, что он бафает; «Пассивный» действует всегда, «Активный» — только в режиме «Активные». Артефакты и внешний сектор могут вывести тело за предел.</div>' + buffSectors() + '</section>' +
       '</div>';
     showEdTab();
+    showRefWarns();
     body.scrollTop = keep;
   }
 
@@ -1199,6 +1210,7 @@ function allocEditor(a, base, i) {
           if (mm && draft.abilities[+mm[1]]) h.innerHTML = allocHint(draft.abilities[+mm[1]]);
         });
       }
+      if (/^abilities\./.test(p)) { clearTimeout(refWarnTimer); refWarnTimer = setTimeout(showRefWarns, 350); }
       if (p === 'name') $('#editorTitle').textContent = (editingNew ? 'Новый персонаж · ' : 'Персонаж · ') + e.target.value;
     });
     body.addEventListener('toggle', function (e) {
