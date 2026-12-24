@@ -373,6 +373,53 @@ test('статы берутся из выбранного режима', () => {
   near(line(abil(c, 'active')[0], 'punch').value, 4000, 1e-6);
 });
 
+section('Двойные скобки: показатель от стата способности');
+const many = (texts, buffs, extra) => abil(withAb(kenos(buffs || []), texts.map((t, i) => Object.assign({ id: 'a' + (i + 1), name: 'Способность ' + (i + 1), description: t }, (extra || [])[i]))), 'active');
+const own = (text, buffs, extra) => many([text], buffs, [extra])[0];
+const vals = a => a.lines.map(l => Math.round(l.value * 1000) / 1000), shown = a => a.segments.map(s => s.line ? '#' : s.text !== undefined ? s.text : '~').join('');
+test('пример автора: сила 1000 × 1,5 = 1500, прочность {1{прочность x1.5}} от силы зеркала = 2250; скобки и номер на экран не попадают', () => {
+  const a = own('Сила удара зеркала: {сила x1.5}.\nСкорость зеркала: {скорость x1.5}.\nПрочность зеркала: {1{прочность x1.5}} от силы зеркала.');
+  assert.deepStrictEqual(vals(a), [1500, 15, 2250]); assert.strictEqual(shown(a), 'Сила удара зеркала: #.\nСкорость зеркала: #.\nПрочность зеркала: # от силы зеркала.');
+  assert.strictEqual(a.lines[2].refNo, 1); assert.ok(/1500 × 1.5/.test(a.lines[2].formula), a.lines[2].formula);
+});
+test('номер выбирает способность: стат берётся из другой способности, и выше, и ниже по списку', () => {
+  const r = many(['{сила x2}, щит {2{прочность x2}} от силы', '{сила x3}, броня {1{прочность x1}} от силы, луч {1{прочность x0.5}} от прочности']);
+  assert.deepStrictEqual(r.map(vals), [[2000, 6000], [3000, 2000, 3000]]); assert.deepStrictEqual(r.map(a => a.no), [1, 2]);
+});
+test('стат называют слова после метки; без слов — такой же стат, для кг иначе сила; без номера — своя способность', () => {
+  assert.deepStrictEqual(vals(own('{скорость x2} {1{скорость x0.5}} от скорости')), [20, 10]); assert.deepStrictEqual(vals(own('{подъём x2} {сила x3} {1{прочность x3}} от силы на подъём')), [400, 3000, 1200]);
+  assert.deepStrictEqual(vals(own('{сила x1.5} {1{прочность x1.5}}')), [1500, 2250]); assert.deepStrictEqual(vals(own('{сила x1.5} {прочность x1} {1{прочность x2}}.')), [1500, 3000, 6000]);
+  assert.deepStrictEqual(vals(own('{сила x1.5} {{прочность x1.5}} от его силы')), [1500, 2250]); assert.deepStrictEqual(vals(own('{сила x1.5} { 1 { прочность 50% } } от силы удара, {1{прочность 1,5}} от силы')), [1500, 2250, 2250]);
+  const rr = own('{реакция x2} {1{реакция x2}} от реакции').lines; near(rr[1].value, rr[0].value / 2);
+});
+test('в своей способности — ближайшая метка выше, иначе ниже; можно по цепочке и из плюсов', () => {
+  assert.deepStrictEqual(vals(own('{1{прочность x2}} от силы, {сила x3}')), [6000, 3000]);
+  assert.deepStrictEqual(vals(own('{сила x2} {1{прочность x1}} от силы; осколок {1{сила x0.5}} от силы, {1{прочность x3}} от силы')), [2000, 2000, 1000, 3000]);
+  assert.deepStrictEqual(vals(own('{сила x2}', [], { pros: ['Щит {1{прочность x2}} от силы'] })), [2000, 4000]);
+});
+test('сила атрибута действует один раз — через исходный стат', () => {
+  assert.deepStrictEqual(vals(own('{сила 50%} {1{прочность x1.5}} от силы {1{прочность x0.5}} от силы', [{ stat: 'attrPower', mode: 'passive', percent: 200, layer: 'internal' }])), [2500, 3750, 1250]);
+});
+test('непонятное остаётся текстом: нет способности или стата, разные единицы, статы персонажа, круг', () => {
+  ['{5{прочность x2}} от силы', '{0{прочность x2}} от силы', '{1{прочность x2}} от силы', '{1{скорость x2}} от силы', '{1{прочность x2}} от силы персонажа', '{1{все x2}} от силы', '{1{дебафф 20%}} от силы'].forEach((t, i) => {
+    const a = own((i === 2 ? '' : '{сила x2} ') + 'Щит ' + t + '.'); assert.strictEqual(shown(a), (i === 2 ? '' : '# ') + 'Щит ' + t + '.', t); assert.strictEqual(a.lines.length, i === 2 ? 0 : 1);
+  });
+  const c = many(['{2{сила x2}} от силы', '{1{сила x2}} от силы']); assert.deepStrictEqual(c.map(vals), [[], []]);
+});
+test('подспособности: своя ссылка, доля от родителя со ссылкой, олицетворение не сбивает номера', () => {
+  const r = many(['{сила x2} {1{прочность x1}} от силы', '{прочность 0.5} и {1{прочность 50%}} от силы', '{1{сила x3}} от силы'], [], [{}, { parentId: 'a1' }, { persona: true }]);
+  assert.deepStrictEqual(r.map(a => a.no), [3, 1, 2]); assert.deepStrictEqual(r.map(vals), [[6000], [2000, 2000], [1000, 1000]]);
+});
+test('прокачка внутри двойных скобок: цена по своему стату, форма меняет только внутреннюю метку, методичка не ругается', () => {
+  const a = own('{сила x1.5} {1{прочность x1.5 → x1.7}} от силы', [], { ap: 100 }); near(a.lines[1].value, 1500 * 1.7); near(a.lines[1].valueNoUpgrade, 2250); near(a.allocTotal, 100);
+  const t = 'Щит {1{прочность x1.5}} от силы', it = E.scanUpgradable({ description: t }, RULES); assert.strictEqual(it.length, 1); assert.strictEqual(it[0].pool, 'durability'); assert.strictEqual(it[0].unit, '×');
+  assert.strictEqual(E.rewriteUpgradable(t, it[0], 1.5, 1.9), 'Щит {1{прочность x1.5 → x1.9}} от силы'); assert.deepStrictEqual(E.methodCheck({}, E.scanUpgradable({ description: '{1{прочность x5}} от силы' }, RULES), RULES), []);
+});
+test('удалили способность — номера сдвигаются, ссылка на удалённую видна текстом; сохранение без имени — так же', () => {
+  const L = [{ id: 'a', name: '', description: '' }, { id: 'b', name: 'B', description: '{сила x2}' }, { id: 'c', name: 'C', description: '{2{прочность x1}} от силы, {1{прочность x1}} от силы, {сила x2}', pros: ['{3{сила x1}}'] }];
+  const r = E.renumberRefs(L, L.slice(1)); assert.strictEqual(r[1].description, '{1{прочность x1}} от силы, {0{прочность x1}} от силы, {сила x2}'); assert.deepStrictEqual(r[1].pros, ['{2{сила x1}}']); assert.strictEqual(L[2].description.slice(0, 3), '{2{');
+});
+
 section('Другие числа в тексте и картинки');
 const withPower = pct => { const c = withAb(clone(KENOS), []); c.buffs = (c.buffs || []).concat([pw(pct, { scope: 'radius' }), pw(pct, { scope: 'speed' })]); return c; };
 const textOf = (desc, pct) => { const c = withPower(pct); c.abilities = [{ id: 'a', name: 'A', description: desc }]; return run(c, 'passive').derived.abilities[0].segments; };
@@ -1001,6 +1048,11 @@ test('обновление готового персонажа: меняется
 test('итог считается движком: удар 1200 × 1.5 в «Активных», сила атрибута с кольцом 130% (мощность)', () => {
   const c = Object.assign({ weightKg: 70, awakenings: 0, ap: 0, sp: 0 }, conv(GOOD).character); c.stats.stamina = 100; c.attribute.classification = 'universal';
   const r = run(c, 'active'); near(r.stats.punch.value, 1200 * (1 + 0.5 * 1.3)); near(r.derived.mods.attrPower.scopes.power.value, 130);
+});
+
+test('двойные скобки из ответа ИИ сохраняются и не считаются неизвестной меткой', () => {
+  const d = 'Сила {сила x1.5}, прочность {1{прочность x1.5}} от силы.', r = conv({ name: 'X', abilities: [{ id: 'a1', name: 'Зеркало', description: d }] });
+  assert.strictEqual(r.character.abilities[0].description, d); assert.ok(!r.warnings.some(w => /не знает/.test(w)), r.warnings.join('|'));
 });
 
 section('Быстрый калькулятор');

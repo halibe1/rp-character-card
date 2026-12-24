@@ -109,7 +109,8 @@
     c.styles = c.styles.filter(function (s) { return String(s.name || '').trim(); }).map(function (s) { return { name: s.name.trim(), strikeType: s.strikeType || '' }; });
     c.traits = c.traits.filter(function (t) { return String(t.name || '').trim(); }).slice(0, RULES.maxTraits || undefined).map(function (t) { return { name: t.name.trim(), description: String(t.description || '').trim() }; });
     var ids = {};
-    c.abilities = (c.abilities || []).filter(function (a) { return String(a.name || '').trim(); }).slice(0, RULES.abilities.max).map(function (a) {
+    var allAb = c.abilities || [], named = allAb.filter(function (a) { return String(a.name || '').trim(); }).slice(0, RULES.abilities.max);
+    c.abilities = E.renumberRefs(allAb, named).map(function (a) {
       ids[String(a.id || '')] = true;
       return { id: String(a.id || makeBuffId()), name: String(a.name).trim(), description: String(a.description || '').trim(), upkeepNote: String(a.upkeepNote || '').trim(), parentId: String(a.parentId || ''),
         fixedCost: a.fixedCost === true, persona: a.persona === true, classification: a.persona === true && (RULES.abilities.classifications || {})[a.classification] ? a.classification : '', personaAp: Math.max(0, n(a.personaAp) || 0), subCount: Math.max(0, Math.floor(n(a.subCount) || 0)), alloc: cleanAlloc(a), pros: normList(a.pros).map(function (s) { return s.trim(); }).filter(Boolean), cons: normList(a.cons).map(function (s) { return s.trim(); }).filter(Boolean), ap: Math.max(0, n(a.ap) || 0), entryCost: n(a.entryCost), upkeepCost: n(a.upkeepCost),

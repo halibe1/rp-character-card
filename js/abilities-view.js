@@ -35,7 +35,10 @@
       if (l.kind === 'effect') return effHtml(l, a);
       var val = fmt(l.value, l.key === 'speed' || l.key === 'reaction' ? 1 : 0) + ' ' + esc(l.unit);
       var body, extra;
-      if (l.child) {
+      if (l.own) {
+        body = '×' + fmt(l.k, 2) + (l.bonusPp > 0 ? ' <span class="ab-was">(было ×' + fmt(l.k0, 2) + ')</span>' : '');
+        extra = 'Берётся от способности №' + l.refNo + (l.refName ? ' «' + esc(l.refName) + '»' : '') + ': «' + esc(l.refLabel) + '» ' + fmt(l.base, 1) + ' ' + esc(l.unit) + ', ×' + fmt(l.k, 2) + '. Сила атрибута в этом стате уже учтена и второй раз не действует.';
+      } else if (l.child) {
         body = '×' + fmt(l.k, 2) + (l.bonusPp > 0 ? ' <span class="ab-was">(было ×' + fmt(l.k0, 2) + ')</span>' : '');
         extra = 'Берётся от «' + esc(l.parentName) + '» (' + fmt(l.base, 1) + ' ' + esc(l.unit) + ') × ' + fmt(l.k, 2) + '. Сила атрибута уже учтена в родителе.';
       } else {
@@ -47,7 +50,7 @@
           (up ? '<br>Сила атрибута ×' + fmt(l.power, 2) + ' усиливает процент: ' + pctTxt(l.percentNow) + ' → ' + pctTxt(l.effPercent) + ' (×' + fmt(l.effFactor, 2) + ').' : '');
       }
       extra = 'Множитель: <b>' + body + '</b>' + (l.ms !== undefined ? '<br>' + fmt(l.ms, 1) + ' м/с' : '') + '<br>' + extra + allocBlock(a, l.pool || l.key);
-      var mul = l.child ? l.k : l.effFactor;
+      var mul = l.child || l.own ? l.k : l.effFactor;
       return '<span class="ab-num"' + tipAttr(l.label, l.formula, extra) + '>' + val + (l.bonusPp > 0 ? '<span class="ab-up" title="прокачано">▲</span>' : '') + '<span class="ab-mul">×' + fmt(mul, 2) + '</span></span>';
     }
     function prosConsHtml(a) {
@@ -120,7 +123,7 @@
       return '<article class="abx' + (depth ? ' is-sub' : '') + (a.persona ? ' is-persona' : '') + (open ? '' : ' is-closed') + '">' +
         '<header class="abx-head" role="button" tabindex="0" aria-expanded="' + open + '" data-ab-toggle="' + esc(key) + '">' +
         '<span class="abx-chev" aria-hidden="true"></span>' +
-        '<div class="abx-title"><span class="abx-kind">' + (depth ? 'Подспособность' : a.persona ? '✦ Олицетворение атрибута' : 'Способность') + '</span><h3>' + esc(a.name || 'Без названия') + '</h3></div>' +
+        '<div class="abx-title"><span class="abx-kind">' + (depth ? 'Подспособность' : a.persona ? '✦ Олицетворение атрибута' : 'Способность') + ' №' + a.no + '</span><h3>' + esc(a.name || 'Без названия') + '</h3></div>' +
         '<div class="abx-meta"><button type="button" class="abx-shot" data-ab-shot="' + esc(a.id) + '" title="Скачать скриншот способности" aria-label="Скриншот способности «' + esc(a.name || '') + '»">📷</button>' + (a.persona ? '<span class="abx-chip ap persona"' + tipAttr('Олицетворение', null, 'Получено на ' + fmt(a.personaAp, 0) + ' общего AP. Каждая полная тысяча общего AP после этого — одно усиление или одна подспособность.') + '><b>' + fmt(a.upgradeSteps, 0) + '</b><small>усил. · с ' + fmt(a.personaAp, 0) + ' AP</small></span>' : a.ap ? '<span class="abx-chip ap"><b>' + fmt(a.ap, 0) + '</b><small>AP</small></span>' : '') + costChips(a) + '</div>' +
         '<div class="abx-sum">' + sumChips(a) + '</div></header>' +
         '<div class="abx-body">' + body + '</div></article>';
