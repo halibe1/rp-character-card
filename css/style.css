@@ -1184,6 +1184,11 @@ body.is-capturing { cursor: progress; }
 /* предупреждения методички */
 .meth-warn { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font-size: 12px; line-height: 1.45; color: #f5d0fe; background: rgba(232, 121, 249, .1); border: 1px solid rgba(232, 121, 249, .45); }
 .meth-warn b { color: #f0abfc; }
+/* номера статов под описанием способности */
+.stat-nos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; }
+.stat-nos > span:not(.hint) { display: inline-flex; gap: 6px; align-items: center; padding: 2px 8px 2px 3px; border-radius: 999px; background: rgba(124, 58, 237, .14); border: 1px solid rgba(168, 85, 247, .3); }
+.stat-nos b { min-width: 18px; padding: 0 4px; border-radius: 999px; text-align: center; background: rgba(168, 85, 247, .4); color: #fff; }
+.stat-nos code { overflow-wrap: anywhere; }
 .ab-bad { color: #f0abfc; border-bottom: 1px dashed #e879f9; cursor: help; }
 
 .ab-roll { white-space: nowrap; }
