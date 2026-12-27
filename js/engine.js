@@ -373,8 +373,21 @@
     /* прогресс */
     d.progress = { martial: martialProgress(num(ch.sp, 0), rules), ap: apProgress(num(ch.ap, 0), rules) };
 
-    /* способности атрибута: статы считаются от текущих статов персонажа */
-    d.abilities = abilityStats(ch.abilities, { punch: S('punch'), speed: S('speed'), durability: d.durability.value, lift: S('lift'), reaction: S('reaction') }, mods.attrPower, ch.ap, rules, (ch.attribute && ch.attribute.classification) || 'universal');
+    /* способности атрибута: чистый стат × трейты × БИ × артефакты × (атрибут + способность); без внешних бафов и ранений */
+    var own = {};
+    PHYS.forEach(function (s) { own[s] = abilityBase(stats[s].chain, rules); });
+    own.durability = (function () {
+      var p = own.punch, dc = abilityBase(durChain, rules), mult = dur.punchMultiplier, tag = function (list, t) { return list.map(function (x) { return Object.assign({}, x, { label: x.label + t }); }); };
+      var full = p.base * p.rest * attrFactor(p.attr) * mult;   // прочность от удара без внешних бафов и ранений
+      if (GE.durabilityPunchMultiplier && full > durMin) { mult *= GE.durabilityPunchMultiplier; full *= GE.durabilityPunchMultiplier; }
+      var low = full < durMin, kA = (low ? 1 : attrFactor(p.attr)) * attrFactor(dc.attr);
+      var parts = (low ? [] : tag(p.parts, ' к удару')).concat(tag(dc.parts, ' к прочности'));
+      // лимит статусов прочности — на бафы персонажа; множитель самой способности он не режет
+      var fi = dc.internal * attrFactor(dc.attr), k = statusCap(fi, dc.artifact, (rules.statusCaps || {}).durability).factor / (fi * dc.artifact);
+      if (Math.abs(k - 1) > 1e-9) parts.push({ op: k < 1 ? '÷' : '×', factor: k < 1 ? 1 / k : k, label: 'лимит статусов' });
+      return { base: low ? durMin : p.base * mult, rest: (low ? 1 : p.rest) * dc.rest * k, parts: parts, attr: kA >= 1 ? (kA - 1) * 100 : -(1 / kA - 1) * 100 };
+    })();
+    d.abilities = abilityStats(ch.abilities, own, mods.attrPower, ch.ap, rules, (ch.attribute && ch.attribute.classification) || 'universal');
 
     d.gradual = { posts: posts, list: gradual, active: mode !== 'base' };
     d.gift = { key: ch.gift || '', label: gift.label, short: gift.short, desc: gift.desc, pros: gift.pros || [], cons: gift.cons || [] };
@@ -383,15 +396,42 @@
 
   /* ---------- способности атрибута ---------- */
 
+  /** Процент атрибута со знаком → множитель: +100 → ×2, −50 → ÷1,5 (как в chain). */
+  function attrFactor(p) { return p >= 0 ? 1 + p / 100 : 1 / (1 - p / 100); }
+  /**
+   * Атрибут и способность — один источник, поэтому проценты складываются: +100% и +910% → ×11,1.
+   * Если дебафф атрибута больше прибавки способности — делит. Способность со своим «x0.5» (−50%) — это ×0,5.
+   */
+  function sumFactor(attr, abil) {
+    if (attr < 0 && abil < 0) return attrFactor(attr) * Math.max(0, 1 + abil / 100);
+    return attr < 0 ? attrFactor(attr + abil) : Math.max(0, 1 + (attr + abil) / 100);
+  }
+  /**
+   * Стат персонажа глазами его способности: { base — чистая характеристика, rest — трейты × БИ × артефакты, parts — они же по одному, attr — процент атрибута }.
+   * Внешний множитель (чужие бафы и дебаффы) достаётся только самому персонажу и сюда не входит.
+   */
+  function abilityBase(cn, rules) {
+    var o = { base: cn.base, rest: 1, internal: 1, artifact: 1, parts: [], attr: 0 };
+    cn.steps.forEach(function (g) {
+      if (g.source === 'artifact') o.artifact *= g.kind === 'buff' ? g.factor : 1 / g.factor;
+      else if (g.layer === 'external') return;
+      else if (g.source === 'attribute') { o.attr = g.percent; return; }
+      else o.internal *= g.kind === 'buff' ? g.factor : 1 / g.factor;
+      if (g.factor !== 1) o.parts.push({ op: g.op, factor: g.factor, label: (rules.buffSources[g.source] || rules.buffSources['']).label });
+    });
+    o.rest = o.internal * o.artifact;
+    return o;
+  }
+
   /**
    * Описание способности — обычный текст; число статов вставляется меткой, например
    *   «Скорость зеркала — {speed 910%} от максимальной скорости»   (также x10.1, ×10.1, 910 — это процент)
    *   «Сила луча — {punch 0.5} зеркала»                              (у подспособности: множитель от стата родителя)
    * Метки: speed|скорость, durability|прочность, punch|сила (удара). Всё остальное — просто текст.
    *
-   * Значение метки в основной способности = стат персонажа × (1 + процент × сила атрибута):
-   *   сила атрибута (аспект «скорость» или «мощность») увеличивает именно процент:
-   *   100% при силе атрибута ×3 → 300% (×4). Бафф атрибута ×2 и способность ×2 = ×4; при силе ×3 оба ×4 → ×16.
+   * Значение метки в основной способности = чистый стат × трейты × БИ × артефакты × (1 + % атрибута + % способности × сила атрибута).
+   *   Проценты атрибута и способности складываются: +100% и +100% → ×3. Внешние бафы и ранения персонажа не считаются.
+   *   Сила атрибута (аспект «скорость» или «мощность») увеличивает именно процент: 100% при силе ×3 → 300%; вместе с бафом атрибута (тоже 300%) → ×7.
    * В подспособности: значение = такой же стат родителя × k (сила атрибута уже учтена в родителе).
    */
   /**
@@ -906,6 +946,7 @@
     });
     return out;
   }
+  /** user — по каждому стату результат abilityBase() или просто число (стат без бафов). */
   function abilityStats(list, user, power, ap, rules, attrCls) {
     var rootRules = rules;
     var defs = rules.abilities.stats, items = (list || []).filter(function (a) { return a && a.id; });
@@ -990,10 +1031,14 @@
           line.bonusPp = bonusPp; line.allocAp = scost;
           spend(pool, scost, { label: tk.viaAll ? 'Все статы' : def.label, pool: pool, from: n(pct, 1) + '%', to: n(pctNow, 1) + '%', gain: '+' + n(bonusPp, 1) + '%' }); line.percentNow = pctNow; line.factorNow = 1 + pctNow / 100;
           line.effPercent = pctNow * F; line.effFactor = 1 + line.effPercent / 100;
-          var ub = user[tk.key], dv = function (x) { return low ? ub / x : ub * x; };
-          line.base = ub; line.value = dv(line.effFactor); line.valuePlain = dv(line.factorNow);
-          line.valueNoUpgrade = dv(1 + pct * F / 100);
-          line.formula = n(ub, 1) + (low ? ' ÷ (1 + ' : ' × (1 + ') + n(pct, 1) + (bonusPp ? ' + ' + n(bonusPp, 2) + ' (прокачка)' : '') + '%' + (F !== 1 ? ' × ' + n(F, 3) + ' (сила атрибута)' : '') + ') = ' + n(ub, 1) + (low ? ' ÷ ' : ' × ') + n(line.effFactor, 3) + ' = ' + n(line.value, 1) + ' ' + def.unit;
+          var ub = typeof user[tk.key] === 'number' ? { base: user[tk.key], rest: 1, parts: [], attr: 0 } : user[tk.key];
+          var dv = function (p) { var x = ub.rest * sumFactor(ub.attr, p); return low ? ub.base / x : ub.base * x; };
+          line.base = ub.base; line.parts = ub.parts; line.attrPercent = ub.attr; line.sumFactor = sumFactor(ub.attr, line.effPercent);
+          line.value = dv(line.effPercent); line.valueNoUpgrade = dv(pct * F);
+          var others = ub.parts.map(function (x) { return ' ' + x.op + ' ' + n(x.factor, 3) + ' (' + x.label + ')'; }).join('');
+          line.formula = n(ub.base, 1) + others + (low ? ' ÷ ' : ' × ') + '(1' + (ub.attr ? (ub.attr < 0 ? ' − ' : ' + ') + n(Math.abs(ub.attr), 1) + '% (атрибут)' : '') +
+            ' + ' + (bonusPp ? '(' + n(pct, 1) + ' + ' + n(bonusPp, 2) + ' прокачка)' : n(pct, 1)) + '%' + (F !== 1 ? ' × ' + n(F, 3) + ' (сила атрибута)' : '') + (ub.attr ? ' (способность)' : '') + ') = ' +
+            n(ub.base, 1) + others.replace(/ \([^()]*\)/g, '') + (low ? ' ÷ ' : ' × ') + n(line.sumFactor, 3) + ' = ' + n(line.value, 1) + ' ' + def.unit;
         }
         if (tk.key === 'speed' && line.value !== undefined) line.ms = kmhToMs(line.value);
         lines.push(line);

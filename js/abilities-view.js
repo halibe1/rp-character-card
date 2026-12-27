@@ -45,9 +45,10 @@
         var up = Math.abs(l.power - 1) > 1e-9;
         var upg = l.bonusPp > 0;
         body = mulTxt(l.factorNow, l.percentNow) + (upg ? ' <span class="ab-was">(было ×' + fmt(l.factor, 2) + ')</span>' : '') + (up ? ' <span class="ab-pw">→ ×' + fmt(l.effFactor, 2) + '<small>(' + pctTxt(l.effPercent) + ')</small></span>' : '');
-        extra = 'Стат персонажа (режим «' + esc(R.modeLabel) + '»): <b>' + fmt(l.base, 1) + ' ' + esc(l.unit) + '</b>. Способность изначально: ×' + fmt(l.factor, 2) + ' (' + pctTxt(l.percent) + ')' +
+        extra = 'Чистая характеристика: <b>' + fmt(l.base, 1) + ' ' + esc(l.unit) + '</b>' + (l.parts || []).map(function (p) { return ' ' + p.op + ' ' + fmt(p.factor, 2) + ' (' + esc(p.label) + ')'; }).join('') + '. Режим «' + esc(R.modeLabel) + '», без внешних бафов и ранений. Способность изначально: ×' + fmt(l.factor, 2) + ' (' + pctTxt(l.percent) + ')' +
           (upg ? ', с прокачкой (' + fmt(l.allocAp, 0) + ' AP): <b>×' + fmt(l.factorNow, 2) + ' (' + pctTxt(l.percentNow) + ')</b>, без прокачки было бы ' + fmt(l.valueNoUpgrade, 0) + ' ' + esc(l.unit) : '') + '.' +
-          (up ? '<br>Сила атрибута ×' + fmt(l.power, 2) + ' усиливает процент: ' + pctTxt(l.percentNow) + ' → ' + pctTxt(l.effPercent) + ' (×' + fmt(l.effFactor, 2) + ').' : '');
+          (up ? '<br>Сила атрибута ×' + fmt(l.power, 2) + ' усиливает процент: ' + pctTxt(l.percentNow) + ' → ' + pctTxt(l.effPercent) + ' (×' + fmt(l.effFactor, 2) + ').' : '') +
+          (l.attrPercent ? '<br>Атрибут ' + pctTxt(l.attrPercent) + ' и способность ' + pctTxt(l.effPercent) + ' складываются: <b>×' + fmt(l.sumFactor, 2) + '</b>.' : '');
       }
       extra = 'Множитель: <b>' + body + '</b>' + (l.ms !== undefined ? '<br>' + fmt(l.ms, 1) + ' м/с' : '') + '<br>' + extra + allocBlock(a, l.pool || l.key);
       var mul = l.child || l.own ? l.k : l.effFactor;
@@ -133,7 +134,7 @@
     var bar = '<div class="ab-bar"><div class="ab-modes" role="group" aria-label="Режим статов">' + modeBtns + '</div>' +
       '<div class="tools"><button type="button" class="mini-btn" data-ab-all="1">Развернуть все</button><button type="button" class="mini-btn" data-ab-all="0">Свернуть все</button></div></div>';
     var lead = '<p class="ab-lead">Числа считаются от текущих статов в режиме <b>«' + esc(R.modeLabel) + '»</b>' + (view.wounds.length ? ' с ранениями' : '') + '. Сила атрибута: <b>' + fmt(pw.value, 1) + '%</b>.' + (function () { var C = (RULES.abilities.classifications || {})[(ch.attribute || {}).classification]; return C ? ' Классификация: <b>' + esc(C.label) + '</b>.' : ''; })() + ' Наведи на число или коснись его, чтобы увидеть формулу.</p>' +
-      '<details class="ab-help"><summary>Как считаются числа</summary><p>Число в описании, помеченное статом, считается как стат персонажа × множитель способности, который усиливает сила атрибута. Расстояния и другие числа с единицами (м, км, кг, км/ч) тоже растут от силы атрибута; число с замочком 🔒 не меняется. ▲ рядом с числом значит, что в него вложены AP. Мелкое «×» после числа — итоговый множитель.</p></details>';
+      '<details class="ab-help"><summary>Как считаются числа</summary><p>Число в описании, помеченное статом, считается так: чистая характеристика × трейты × боевое искусство × артефакты × (атрибут + способность). Проценты атрибута и способности складываются, сила атрибута усиливает и те и другие. Внешние бафы и ранения персонажа на способность не действуют. Расстояния и другие числа с единицами (м, км, кг, км/ч) тоже растут от силы атрибута; число с замочком 🔒 не меняется. ▲ рядом с числом значит, что в него вложены AP. Мелкое «×» после числа — множитель самой способности.</p></details>';
     var btn = '<p style="margin-top:14px"><button class="mini-btn accent" data-open-editor' + (canEdit(ch) ? '' : ' disabled') + '>✎ Добавить / изменить способности</button></p>';
     if (!roots.length) return bar + lead + '<div class="empty-note">Способностей пока нет.</div>' + btn;
     return bar + lead + '<div class="ab-list">' + roots.map(function (a, i) { return block(a, 0, i); }).join('') + '</div>' + btn;

@@ -348,19 +348,19 @@ test('подспособность: метка в процентах (50%) = ×0
   const c = withAb(clone(KENOS), [{ id: 'p', name: 'P', description: '{punch 100%}' }, { id: 'c', name: 'C', parentId: 'p', description: '{punch 50%}' }]);
   near(line(abil(c, 'base')[1], 'punch').value, 0.5 * line(abil(c, 'base')[0], 'punch').value, 1e-9);
 });
-test('пример ×4 → ×16: бафф атрибута ×2 и способность ×2 дают ×4; при силе атрибута +200% (F=3) оба ×4 → ×16', () => {
+test('атрибут и способность складываются: +100% и +100% → ×3; при силе атрибута ×3 оба по 300% → ×7', () => {
   const ab = [{ id: 'x', name: 'X', description: '{punch x2}' }];
   const c = withAb(kenos([{ stat: 'punch', mode: 'passive', percent: 100, layer: 'internal', source: 'attribute' }]), ab);
-  near(line(abil(c, 'passive')[0], 'punch').value, 4000, 1e-6);
+  near(line(abil(c, 'passive')[0], 'punch').value, 3000, 1e-6);
   const c2 = withAb(kenos([{ stat: 'punch', mode: 'passive', percent: 100, layer: 'internal', source: 'attribute' }, { stat: 'attrPower', mode: 'passive', percent: 200, layer: 'internal' }]), ab);
   const l = line(abil(c2, 'passive')[0], 'punch');
   near(run(c2, 'passive').stats.punch.value, 4000);
-  near(l.effFactor, 4, 1e-9); near(l.value, 16000, 1e-6);
+  near(l.effFactor, 4, 1e-9); near(l.sumFactor, 7, 1e-9); near(l.value, 7000, 1e-6);
 });
-test('сила атрибута усиливает и подспособность через родителя (×16 → ×0.5 = ×8)', () => {
+test('сила атрибута усиливает и подспособность через родителя (×7 → ×0.5 = ×3.5)', () => {
   const c = withAb(kenos([{ stat: 'punch', mode: 'passive', percent: 100, layer: 'internal', source: 'attribute' }, { stat: 'attrPower', mode: 'passive', percent: 200, layer: 'internal' }]),
     [{ id: 'p', name: 'P', description: '{punch x2}' }, { id: 'c', name: 'C', parentId: 'p', description: '{punch 0.5}' }]);
-  near(line(abil(c, 'passive')[1], 'punch').value, 8000, 1e-6);
+  near(line(abil(c, 'passive')[1], 'punch').value, 3500, 1e-6);
 });
 test('аспекты: скорость способности берёт аспект «скорость», удар и прочность — «мощность»', () => {
   const c = withAb(kenos([{ stat: 'attrPower', scope: 'speed', percent: 100, mode: 'passive', layer: 'internal' }]), [{ id: 'x', name: 'X', description: '{speed 100%} {punch 100%}' }]);
@@ -368,10 +368,41 @@ test('аспекты: скорость способности берёт асп�
   near(line(a, 'speed').power, 2, 1e-9); near(line(a, 'punch').power, 1, 1e-9);
 });
 test('статы берутся из выбранного режима', () => {
-  const c = withAb(kenos([{ stat: 'punch', mode: 'active', percent: 100, layer: 'external' }]), [{ id: 'x', name: 'X', description: '{punch 100%}' }]);
+  const c = withAb(kenos([{ stat: 'punch', mode: 'active', percent: 100, source: 'trait' }]), [{ id: 'x', name: 'X', description: '{punch 100%}' }]);
   near(line(abil(c, 'base')[0], 'punch').value, 2000, 1e-6);
   near(line(abil(c, 'active')[0], 'punch').value, 4000, 1e-6);
 });
+
+section('Стат способности: чистый стат × трейты × БИ × артефакты × (атрибут + способность)');
+{
+  const b = (source, percent, stat, extra) => Object.assign({ source, percent, stat: stat || 'punch', mode: 'passive' }, extra);
+  const val = (buffs, text, o) => run(withAb(kenos(buffs), [{ id: 'x', name: 'X', description: text }]), 'passive', o).derived.abilities[0].lines[0];
+  const four = [b('trait', 50), b('style', 100), b('artifact', 20), b('attribute', 100)];
+  test('удар 1000 × 1,5 × 2 × 1,2 × (1 + 100% + 910%) = 39 960, формула показывает каждый множитель', () => {
+    const l = val(four, '{сила 910%}'); near(l.value, 39960, 1e-6); near(l.sumFactor, 11.1, 1e-9);
+    assert.strictEqual(l.formula, '1000 × 1.5 (Трейты) × 2 (Стиль) × 1.2 (Артефакты) × (1 + 100% (атрибут) + 910% (способность)) = 1000 × 1.5 × 2 × 1.2 × 11.1 = 39960 кг');
+  });
+  test('внешние бафы, дебаффы и ранения меняют персонажа, но не способность', () => {
+    const ext = four.concat([b('external', 100), b('attribute', 50, 'punch', { layer: 'external', type: 'debuff' })]), w = { wounds: [{ degree: 'heavy', stat: 'punch', enabled: true }] };
+    near(val(ext, '{сила 910%}', w).value, 39960, 1e-6);
+    assert.ok(Math.abs(run(kenos(ext), 'passive', w).stats.punch.value - run(kenos(four), 'passive').stats.punch.value) > 1);
+  });
+  test('{x1} = сам персонаж без внешних бафов: удар, подъём, скорость, реакция, прочность', () => {
+    const list = four.concat([b('trait', 50, 'durability'), b('attribute', 40, 'durability'), b('attribute', 60, 'all'), b('style', 30, 'reaction', { type: 'debuff' })]);
+    const r = run(kenos(list), 'passive');
+    [['сила', r.stats.punch.value], ['подъём', r.stats.lift.value], ['скорость', r.stats.speed.value], ['реакция', r.stats.reaction.value], ['прочность', r.derived.durability.value]]
+      .forEach(x => near(val(list, '{' + x[0] + ' x1}').value, x[1], 1e-6));
+  });
+  test('реакция делится: 230 ÷ (1 + 40% + 100%)', () => near(val([], '{реакция x2}').value, 230 / 2.4, 1e-9));
+  test('прочность: лимит статусов режет бафы персонажа, но не множитель способности', () => {
+    const list = [b('trait', 400, 'durability')], self = run(kenos(list), 'passive').derived.durability.value;
+    near(self, 9000); near(val(list, '{прочность x1}').value, self, 1e-6); near(val(list, '{прочность x3}').value, self * 3, 1e-6);
+  });
+  test('дебафф атрибута вычитается: −50% и +100% → ×1,5; −150% и +100% → ÷1,5; «x0.5» — половина', () => {
+    const deb = p => [b('attribute', p, 'punch', { type: 'debuff' })];
+    near(val(deb(50), '{сила 100%}').value, 1500, 1e-6); near(val(deb(150), '{сила 100%}').value, 1000 / 1.5, 1e-6); near(val([], '{сила x0.5}').value, 500, 1e-6);
+  });
+}
 
 section('Двойные скобки: показатель от стата этой же способности по его номеру');
 const own = (text, buffs, extra) => abil(withAb(kenos(buffs || []), [Object.assign({ id: 'a', name: 'Зеркало', description: text }, extra)]), 'active')[0];
@@ -976,7 +1007,7 @@ test('разобранный пример из запроса проходит �
   const x = example(); x.answer.name = 'Другое Имя'; const r = AI.convert(AI.parse(JSON.stringify(x.answer)), RULES, x.sheet), c = r.character;
   assert.deepStrictEqual(r.warnings, []); near(c.stats.speed, 36); near(c.stats.reaction, 210); assert.strictEqual(c.abilities[2].parentId, c.abilities[1].id);
   assert.deepStrictEqual([c.abilities[0].pros.length, c.abilities[0].cons.length], [1, 1]);
-  c.awakenings = 0; c.stats.stamina = 100; const d = run(c, 'active').derived.abilities; near(d[1].lines[0].value, 1100 * 1.25 * 1.5); near(d[2].lines[0].value, 1100 * 1.25 * 1.5 * 0.5);   // Влияющий: свои бафы вдвое слабее, +50% → +25%
+  c.awakenings = 0; c.stats.stamina = 100; const d = run(c, 'active').derived.abilities; near(d[1].lines[0].value, 1100 * 1.75); near(d[2].lines[0].value, 1100 * 1.75 * 0.5);   // Влияющий: свои бафы вдвое слабее, +50% → +25%
 });
 test('запрос на английском, просит не переводить анкету; в образце те же ключи, что в примере', () => {
   const p = AI.prompt('', RULES), x = example(), t = JSON.parse(p.split('```json\n')[1].split('```')[0]); assert.ok(/DO NOT TRANSLATE/.test(p)); assert.ok(p.length < 20000);
